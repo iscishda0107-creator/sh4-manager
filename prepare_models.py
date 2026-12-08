@@ -1,5 +1,6 @@
 """Package RapidAI's PP-OCRv6 medium weights for the browser SDK."""
 from hashlib import file_digest
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
@@ -29,6 +30,7 @@ def download(url, path):
 
 def main():
     ROOT.mkdir(parents=True, exist_ok=True)
+    versions = {}
     for kind, (config_revision, checksum) in MODELS.items():
         model = f"PP-OCRv6_medium_{kind}"
         with TemporaryDirectory(dir=ROOT) as directory:
@@ -54,6 +56,8 @@ def main():
                 for path in (config, weights):
                     bundle.add(path, arcname=path.name)
             archive.replace(ROOT / archive.name)
+        versions[archive.name] = f"{config_revision}-{checksum}"
+    (ROOT / "versions.json").write_text(json.dumps(versions), encoding="utf-8")
 
 
 if __name__ == "__main__":

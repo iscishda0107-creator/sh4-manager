@@ -24,6 +24,11 @@ if (workerEntries.length !== 1) throw new Error('Expected one PaddleOCR worker e
 await writeFile(
   output + '/profiled-worker.mjs',
   `import ${JSON.stringify('./assets/' + workerEntries[0])};
+import { createModelCache } from '../ocr-model-cache.mjs?v=1';
+
+const modelCache = createModelCache(new URL('../', self.location.href));
+self.fetch = modelCache.fetch;
+
 const assetNames = new Set([
   'PP-OCRv6_medium_det.tar', 'PP-OCRv6_medium_rec.tar',
   'ort-wasm-simd-threaded.jsep.mjs', 'ort-wasm-simd-threaded.jsep.wasm',
@@ -41,7 +46,7 @@ self.addEventListener('message', ({ data }) => {
       encodedBodyBytes: entry.encodedBodySize,
     }];
   });
-  self.postMessage({ kind: 'sh4-init-profile', resources });
+  self.postMessage({ kind: 'sh4-init-profile', resources, modelCache: modelCache.entries });
 });
 `,
 );
