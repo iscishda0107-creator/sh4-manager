@@ -5,6 +5,7 @@ on:
     branches: [main]
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 concurrency:
@@ -31,5 +32,18 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+      - name: Wait for the Pages artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=github-pages"
+          for attempt in {1..12}; do
+            if gh api "$endpoint" --jq '.total_count > 0' | grep -qx true; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::GitHub did not list the uploaded Pages artifact."
+          exit 1
       - id: deployment
         uses: actions/deploy-pages@v4
