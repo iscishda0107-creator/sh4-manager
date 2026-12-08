@@ -20,6 +20,10 @@ function lineData(result){
  const tsv=[header,...groups.flatMap((g,i)=>g.rows.map((r,j)=>[5,1,1,1,i+1,j+1,r.x,r.y,r.w,r.h,r.score===null?-1:Math.round(100*r.score),r.text].join('\t')))].join('\n');
  return {text:groups.map(g=>g.rows.map(r=>r.text).join(' ')).join('\n'),tsv,lines:rows,metrics:result.metrics??null,runtime:result.runtime??null};
 }
+// PaddleOCR resizes detector input only and crops recognition from the original canvas.
+function detectionSideLimit({width,height}, fast) {
+ return fast && width*height>650000 ? 960 : 1280;
+}
 async function create(version,onResult=()=>{}){
  const {PaddleOCR}=await import(new URL('vendor/paddleocr.mjs',base).href);
  if(!PaddleOCR?.create)throw Error('PaddleOCR SDKをロードできません');
@@ -28,7 +32,22 @@ async function create(version,onResult=()=>{}){
  const asset=n=>({url:new URL('models/'+n+'.tar',base).href});
  const instance=await PaddleOCR.create({textDetectionModelName:'PP-OCRv6_medium_det',textDetectionModelAsset:asset('PP-OCRv6_medium_det'),textRecognitionModelName:'PP-OCRv6_medium_rec',textRecognitionModelAsset:asset('PP-OCRv6_medium_rec'),worker:true,textRecognitionBatchSize:1,ortOptions:{backend:'wasm',numThreads:1,wasmPaths:new URL('vendor/',base).href}});
  let disposed=false;
- return {async setParameters(){},async recognize(c){if(disposed)throw Error('PaddleOCRは停止済みです');const [r]=await instance.predict(c,{textDetLimitSideLen:1280,textDetLimitType:'max',textDetMaxSideLimit:1920,textRecScoreThresh:0});const data=lineData(r);onResult(data);return {data};},async terminate(){if(!disposed){disposed=true;await instance.dispose();}}};
+ let fastDetection=false;
+ return {
+  async setParameters(params){fastDetection=params.fastDetection===true;},
+  async recognize(c){
+   if(disposed)throw Error('PaddleOCRは停止済みです');
+   const sideLimit=detectionSideLimit(c,fastDetection);
+   const [result]=await instance.predict(c,{
+    textDetLimitSideLen:sideLimit,textDetLimitType:'max',textDetMaxSideLimit:1920,textRecScoreThresh:0
+   });
+   const data=lineData(result);
+   data.runtime={...data.runtime,detectionSideLimit:sideLimit};
+   onResult(data);
+   return {data};
+  },
+  async terminate(){if(!disposed){disposed=true;await instance.dispose();}}
+ };
 }
-const api={create,lineData};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.SH4Paddle=api;
+const api={create,lineData,detectionSideLimit};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.SH4Paddle=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

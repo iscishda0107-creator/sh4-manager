@@ -35,3 +35,25 @@ test('OCR line geometry maps to the TSV used by screenshot field extraction', ()
   assert.equal(data.text, '賞金 100\n現役馬');
   assert.match(data.tsv, /5\t1\t1\t1\t2\t1\t10\t45\t30\t20\t90\t現役馬/);
 });
+
+test('standard OCR limits detection on large images while precision keeps its original limit', () => {
+  const { detectionSideLimit } = require('../site/paddle-adapter.js');
+  assert.equal(detectionSideLimit({ width: 1282, height: 1132 }, true), 960);
+  assert.equal(detectionSideLimit({ width: 1282, height: 1132 }, false), 1280);
+  assert.equal(detectionSideLimit({ width: 337, height: 756 }, true), 1280);
+});
+
+test('yellow title detection accepts taller rows and rejects long yellow bands', () => {
+  const { yellowTitleBoxes } = require('../site/layout.js');
+  const yellow = [245, 173, 70];
+  const gray = [60, 60, 60];
+  const pixel = (x, y) => (
+    (x >= 33 && x <= 184 && y >= 20 && y <= 73) ||
+    (x >= 190 && x <= 342 && y >= 100 && y <= 189) ||
+    (x >= 348 && x <= 499 && y >= 200 && y <= 322)
+  ) ? yellow : gray;
+  assert.deepEqual(yellowTitleBoxes({ height: 360 }, pixel), [
+    { x1: 33, x2: 184, y1: 20, y2: 73 },
+    { x1: 190, x2: 342, y1: 100, y2: 189 },
+  ]);
+});
