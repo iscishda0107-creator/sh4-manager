@@ -57,3 +57,20 @@ test('yellow title detection accepts taller rows and rejects long yellow bands',
     { x1: 190, x2: 342, y1: 100, y2: 189 },
   ]);
 });
+
+test('a nearly complete title grid skips heading OCR only with matching title boxes', () => {
+  const { pickTitleTab } = require('../site/layout.js');
+  const tab = { y: 350, type: 'titles', hall: false };
+  const other = { y: 950, type: 'apt', hall: false };
+  const grid = { total: 64, matched: 63, verified: false, ambiguousColor: false };
+  assert.deepEqual(pickTitleTab([tab, other], () => grid, () => true), {
+    ...tab, ambiguous: false, evidence: 'titleGridNear',
+  });
+  assert.equal(pickTitleTab([tab], () => grid, () => false), null);
+  assert.equal(pickTitleTab([tab], () => grid), null);
+  assert.equal(pickTitleTab([tab], () => ({ ...grid, matched: 62 }), () => true), null);
+  assert.equal(pickTitleTab([tab], () => ({ ...grid, ambiguousColor: true }), () => true), null);
+  assert.equal(pickTitleTab([tab, { ...tab, y: 400 }], () => grid, () => true), null);
+  assert.equal(pickTitleTab([other], () => grid, () => true), null);
+  assert.equal(pickTitleTab([tab], () => ({ ...grid, matched: 64, verified: true })).evidence, 'titleGrid');
+});

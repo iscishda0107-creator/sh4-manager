@@ -41,5 +41,15 @@ function yellowTitleBoxes(c, pixel) {
   }
   return boxes.sort((a, b) => a.y1 - b.y1 || a.x1 - b.x1);
 }
-root.SH4Layout={tabCandidates,tabLayout,pickTab,ruleLines,gridLines,listRows,yellowTitleBoxes};if(typeof module!=='undefined')module.exports=root.SH4Layout;
+function pickTitleTab(candidates, measureGrid, findBoxes) {
+  const titles = candidates.filter(tab => tab.type === 'titles' && !tab.hall)
+    .map(tab => ({ tab, grid: measureGrid(tab.y) }));
+  const verified = titles.filter(({ grid }) => grid.verified);
+  if (verified.length === 1) return { ...verified[0].tab, ambiguous: false, evidence: 'titleGrid' };
+  if (verified.length || !findBoxes) return null;
+  const near = titles.filter(({ tab, grid }) =>
+    grid.total === 64 && grid.matched === 63 && !grid.ambiguousColor && findBoxes(tab.y));
+  return near.length === 1 ? { ...near[0].tab, ambiguous: false, evidence: 'titleGridNear' } : null;
+}
+root.SH4Layout={tabCandidates,tabLayout,pickTab,ruleLines,gridLines,listRows,yellowTitleBoxes,pickTitleTab};if(typeof module!=='undefined')module.exports=root.SH4Layout;
 })(typeof globalThis!=='undefined'?globalThis:this);
