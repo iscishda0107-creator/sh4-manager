@@ -74,3 +74,27 @@ test('a nearly complete title grid skips heading OCR only with matching title bo
   assert.equal(pickTitleTab([other], () => grid, () => true), null);
   assert.equal(pickTitleTab([tab], () => ({ ...grid, matched: 64, verified: true })).evidence, 'titleGrid');
 });
+
+test('title footer OCR is skipped only for a complete nearby button after a blank gap', () => {
+  const { titleNavigationAfter } = require('../site/layout.js');
+  const start = 1780;
+  const top = start + 71;
+  const bottom = top + 65;
+  const background = [40, 40, 40];
+  const border = [235, 235, 235];
+  function sample({ crown = false, rightEdge = true, arrow = true } = {}) {
+    return (x, y) => {
+      if (crown && y >= start + 20 && y < start + 29 && x >= 40 && x < 88) return border;
+      const horizontal = (y === top || y === bottom) && x >= 33 && x <= 657;
+      const side = y > top && y < bottom && (x === 33 || (rightEdge && x === 657));
+      const icon = arrow && x >= 614 && x <= 637 && Math.abs(y - (top + 32)) <= 12;
+      return horizontal || side || icon ? border : background;
+    };
+  }
+  const image = { height: top + 150 };
+  assert.equal(titleNavigationAfter(image, sample(), start), top);
+  assert.equal(titleNavigationAfter(image, sample({ crown: true }), start), null);
+  assert.equal(titleNavigationAfter(image, sample({ rightEdge: false }), start), null);
+  assert.equal(titleNavigationAfter(image, sample({ arrow: false }), start), null);
+  assert.equal(titleNavigationAfter({ height: top + 50 }, sample(), start), null);
+});

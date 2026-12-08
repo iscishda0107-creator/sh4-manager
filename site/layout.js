@@ -51,5 +51,52 @@ function pickTitleTab(candidates, measureGrid, findBoxes) {
     grid.total === 64 && grid.matched === 63 && !grid.ambiguousColor && findBoxes(tab.y));
   return near.length === 1 ? { ...near[0].tab, ambiguous: false, evidence: 'titleGridNear' } : null;
 }
-root.SH4Layout={tabCandidates,tabLayout,pickTab,ruleLines,gridLines,listRows,yellowTitleBoxes,pickTitleTab};if(typeof module!=='undefined')module.exports=root.SH4Layout;
+// The list button has a light border on all four sides, a dark interior,
+// and a light arrow near the right edge. Only accept it after a blank gap.
+function titleNavigationAfter(c, pixel, start) {
+  const bright = (x, y) => {
+    const [r, g, b] = pixel(x, y);
+    return Math.min(r, g, b) >= 145 && Math.max(r, g, b) - Math.min(r, g, b) < 42;
+  };
+  function horizontal(y) {
+    let n = 0;
+    for (let x = 47; x <= 643; x += 6) if (bright(x, y)) n++;
+    return n >= 90;
+  }
+  function side(x, y) {
+    for (let dx = 0; dx < 19; dx++) if (bright(x + dx, y)) return 1;
+    return 0;
+  }
+  function isButton(top, bottom) {
+    let left = 0, right = 0, dark = 0, arrow = 0;
+    for (let n = 1; n <= 5; n++) {
+      const y = Math.round(top + (bottom - top) * n / 6);
+      left += side(26, y);
+      right += side(646, y);
+      for (let x = 250; x < 550; x += 10) {
+        if (Math.max(...pixel(x, y)) < 95) dark++;
+      }
+      for (let x = 608; x <= 642; x += 2) if (bright(x, y)) arrow++;
+    }
+    return left >= 4 && right >= 4 && dark >= 140 && arrow >= 12;
+  }
+  function hasContent(top) {
+    for (let y = start; y < top - 3; y++) {
+      let ink = 0;
+      for (let x = 34; x <= 657; x++) {
+        const [r, g, b] = pixel(x, y);
+        if (Math.max(r, g, b) >= 115 && ++ink >= 5) return true;
+      }
+    }
+    return false;
+  }
+  for (let top = start + 14; top <= start + 118 && top + 55 < c.height; top++) {
+    if (!horizontal(top)) continue;
+    for (let bottom = top + 55; bottom <= top + 77 && bottom < c.height; bottom++) {
+      if (horizontal(bottom) && isButton(top, bottom) && !hasContent(top)) return top;
+    }
+  }
+  return null;
+}
+root.SH4Layout={tabCandidates,tabLayout,pickTab,ruleLines,gridLines,listRows,yellowTitleBoxes,pickTitleTab,titleNavigationAfter};if(typeof module!=='undefined')module.exports=root.SH4Layout;
 })(typeof globalThis!=='undefined'?globalThis:this);
