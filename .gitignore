@@ -1,0 +1,4 @@
+node_modules/
+site/models/
+site/vendor/
+__pycache__/
