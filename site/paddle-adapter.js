@@ -24,13 +24,32 @@ function lineData(result){
 function detectionSideLimit({width,height}, fast) {
  return fast && width*height>650000 ? 960 : 1280;
 }
-async function create(version,onResult=()=>{}){
+async function create(version,onResult=()=>{},onInitialization=()=>{}){
+ const started=performance.now();
  const {PaddleOCR}=await import(new URL('vendor/paddleocr.mjs',base).href);
  if(!PaddleOCR?.create)throw Error('PaddleOCR SDKをロードできません');
- // A same-origin worker keeps the UI responsive without requiring cross-origin isolation.
  if(version!=='PP-OCRv6-medium')throw Error('未対応モデル');
+ const importMs=Math.round(performance.now()-started);
  const asset=n=>({url:new URL('models/'+n+'.tar',base).href});
- const instance=await PaddleOCR.create({textDetectionModelName:'PP-OCRv6_medium_det',textDetectionModelAsset:asset('PP-OCRv6_medium_det'),textRecognitionModelName:'PP-OCRv6_medium_rec',textRecognitionModelAsset:asset('PP-OCRv6_medium_rec'),worker:true,textRecognitionBatchSize:1,ortOptions:{backend:'wasm',numThreads:1,wasmPaths:new URL('vendor/',base).href}});
+ const worker=new Worker(new URL('vendor/profiled-worker.mjs',base),{type:'module'});
+ let instance;
+ try {
+  instance=await PaddleOCR.create({textDetectionModelName:'PP-OCRv6_medium_det',textDetectionModelAsset:asset('PP-OCRv6_medium_det'),textRecognitionModelName:'PP-OCRv6_medium_rec',textRecognitionModelAsset:asset('PP-OCRv6_medium_rec'),worker:{createWorker:()=>worker},textRecognitionBatchSize:1,ortOptions:{backend:'wasm',numThreads:1,wasmPaths:new URL('vendor/',base).href}});
+ } catch(error) {
+  worker.terminate();
+  throw error;
+ }
+ const elapsed=instance.getInitializationSummary?.()?.elapsedMs;
+ const profile={importMs,totalMs:Math.round(performance.now()-started)};
+ if(Number.isFinite(elapsed))profile.workerInitializationMs=Math.round(elapsed);
+ const receiveProfile=({data})=>{
+  if(data?.kind!=='sh4-init-profile')return;
+  worker.removeEventListener('message',receiveProfile);
+  profile.resources=data.resources;
+ };
+ worker.addEventListener('message',receiveProfile);
+ worker.postMessage({kind:'sh4-init-profile-request'});
+ onInitialization(profile);
  let disposed=false;
  let fastDetection=false;
  return {
