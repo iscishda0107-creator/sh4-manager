@@ -98,5 +98,12 @@ function titleNavigationAfter(c, pixel, start) {
   }
   return null;
 }
-root.SH4Layout={tabCandidates,tabLayout,pickTab,ruleLines,gridLines,listRows,yellowTitleBoxes,pickTitleTab,titleNavigationAfter};if(typeof module!=='undefined')module.exports=root.SH4Layout;
+function directTitleLabels(grid, labels) {
+  if (!grid.verified || grid.ambiguousColor || !grid.colorCertain ||
+      labels.some(label => !label) || new Set(labels).size !== labels.length ||
+      grid.activeTitles.length !== labels.length ||
+      !labels.every(label => grid.activeTitles.includes(label))) return null;
+  return labels;
+}
+root.SH4Layout={tabCandidates,tabLayout,pickTab,ruleLines,gridLines,listRows,yellowTitleBoxes,pickTitleTab,titleNavigationAfter,directTitleLabels};if(typeof module!=='undefined')module.exports=root.SH4Layout;
 })(typeof globalThis!=='undefined'?globalThis:this);

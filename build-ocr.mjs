@@ -20,14 +20,25 @@ await build({
   legalComments: 'linked',
 });
 const assets = await readdir(sdk + '/assets');
-for (const file of assets.filter(file => file.endsWith('.js'))) {
-  await copyFile(sdk + '/assets/' + file, output + '/assets/' + file);
-}
 const workerEntries = assets.filter(file => /^worker-entry-.+\.js$/.test(file));
 if (workerEntries.length !== 1) throw new Error('Expected one PaddleOCR worker entry');
+// The pinned SDK does not expose the recognition-only path through its worker.
+const workerEntry = workerEntries[0];
+const workerSource = await readFile(sdk + '/assets/' + workerEntry, 'utf8');
+const predictAnchor = 'return ocr.predict(sources, payload.params || {});';
+const adapterAnchor = '    if (!adapter) {';
+if (workerSource.split(predictAnchor).length !== 2 || workerSource.split(adapterAnchor).length !== 2) {
+  throw new Error('Review the PaddleOCR worker adapter before upgrading the SDK');
+}
+const extendedWorker = workerSource
+  .replace(predictAnchor, 'if (payload.params?.sh4DirectRegions) return recognizeRegions(ocr, sources);\n    ' + predictAnchor)
+  .replace(adapterAnchor, '    if (!adapter || adapter.info?.isFallbackAdapter === true || adapter.isFallbackAdapter === true) {');
+const extendedEntry = 'sh4-' + workerEntry;
+await writeFile(output + '/assets/' + extendedEntry,
+  "import { recognizeRegions } from '../../ocr-direct.mjs?v=1';\n" + extendedWorker);
 await writeFile(
   output + '/profiled-worker.mjs',
-  `import ${JSON.stringify('./assets/' + workerEntries[0])};
+  `import ${JSON.stringify('./assets/' + extendedEntry)};
 import { createModelCache } from '../ocr-model-cache.mjs?v=2';
 
 const modelCache = createModelCache(new URL('../', self.location.href), self, ${JSON.stringify(wasmVersion)});
@@ -50,7 +61,7 @@ self.addEventListener('message', ({ data }) => {
       encodedBodyBytes: entry.encodedBodySize,
     }];
   });
-  self.postMessage({ kind: 'sh4-init-profile', resources, modelCache: modelCache.entries, runtimeCache: modelCache.runtime });
+  self.postMessage({ kind: 'sh4-init-profile', resources, modelCache: modelCache.entries, runtimeCache: modelCache.runtime, workerCrossOriginIsolated: self.crossOriginIsolated });
 });
 `,
 );

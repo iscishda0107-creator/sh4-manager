@@ -128,3 +128,39 @@ test('pedigree visits all reachable generations and shows repeated ancestors onc
   assert.deepEqual(tree.descendants.map(row=>row.map(h=>h.id)),[['child'],['grandchild'],['great']]);
   assert.deepEqual(model.pedigree(family,'unknown'),{ancestors:[],descendants:[]});
 });
+
+test('titles use layout only when every active color and mapped slot agrees', () => {
+  const { directTitleLabels } = require('../site/layout.js');
+  const grid={verified:true,ambiguousColor:false,colorCertain:true,activeTitles:['A','B']};
+  assert.deepEqual(directTitleLabels(grid,['B','A']),['B','A']);
+  assert.equal(directTitleLabels(grid,['A','A']),null);
+  assert.equal(directTitleLabels(grid,['A']),null);
+  assert.equal(directTitleLabels(grid,['A','C']),null);
+  for(const invalid of [{verified:false},{ambiguousColor:true},{colorCertain:false}]){
+    assert.equal(directTitleLabels({...grid,...invalid},['A','B']),null);
+  }
+  assert.deepEqual(directTitleLabels({...grid,activeTitles:[]},[]),[]);
+});
+
+test('OCR WASM recovery runs once only for an eligible failure', async () => {
+  const { fallbackToWasm, wasmThreads } = require('../site/paddle-adapter.js');
+  assert.equal(await fallbackToWasm(async()=>41,()=>true,()=>42),41);
+  const fail=async()=>{throw Error('GPU lost');};
+  assert.equal(await fallbackToWasm(fail,()=>true,error=>error.message),'GPU lost');
+  await assert.rejects(fallbackToWasm(fail,()=>false,()=>42),/GPU lost/);
+  await assert.rejects(fallbackToWasm(fail,()=>true,fail),/GPU lost/);
+  assert.equal(wasmThreads(false,8),1);
+  assert.equal(wasmThreads(true,1),1);
+  assert.equal(wasmThreads(true,8),2);
+});
+
+test('known numeric rows bypass detection only when confidence and overall totals agree', () => {
+  const { consistentStats } = require('../site/paddle-adapter.js');
+  const texts=['50.00%','75.00%','1-0-1-0','1-1-0-0',...Array(6).fill('0-0-0-0')];
+  const cells=texts.map(text=>({text,score:.99}));
+  assert.deepEqual(consistentStats(cells,'総合戦績4戦2勝'),texts);
+  assert.equal(consistentStats(cells,'5戦2勝'),null);
+  assert.equal(consistentStats(cells.map((v,i)=>i===0?{...v,text:'52.00%'}:v),'4戦2勝'),null);
+  assert.equal(consistentStats(cells.map((v,i)=>i===5?{...v,score:.3}:v),'4戦2勝'),null);
+  assert.equal(consistentStats(cells.map((v,i)=>i===5?{...v,text:'0000'}:v),'4戦2勝'),null);
+});
