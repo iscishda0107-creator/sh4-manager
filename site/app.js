@@ -11,12 +11,15 @@ function load(){
   horses=[];storageOK=false;say('保存データを読み込めません。上書きしません：'+e.message,true);
  }
 }
-function persist(next){
+function assertStorageUnchanged(){
  if(!storageOK)throw Error('保存データを読み込めないため上書き禁止');
- M.checkBackup({schema:1,horses:next});
  if(localStorage.getItem(keys.horses)!==loadedRaw){
   throw Error('別の画面で保存データが更新されました。入力内容を控え、ページを再読み込みしてからやり直してください。');
  }
+}
+function persist(next){
+ M.checkBackup({schema:1,horses:next});
+ assertStorageUnchanged();
  const raw=JSON.stringify({schema:1,horses:next});
  localStorage.setItem(keys.horses,raw);
  loadedRaw=raw;
@@ -487,6 +490,12 @@ function backup(){
    say(message+(recorded?'':' 書き出し日時は記録できませんでした。'),!recorded);
   }
  }
+ function downloadCurrent(){
+  try{
+   downloadBackup(backupFile(localStorage.getItem(keys.horses)));
+   finish('ダウンロードを開始しました。保存先でファイルを確認してください。');
+  }catch(e){say('書き出し失敗：'+e.message,true);}
+ }
  if(!migration){
   const actions=E('div',undefined,'row');
   if(canShareBackup(new File(['{}'],'SH4_backup.json',{type:'application/json'}))){
@@ -499,38 +508,59 @@ function backup(){
     }catch(e){if(e.name!=='AbortError'&&p.isConnected)say('共有失敗：'+e.message,true);}
    },'primary'));
   }
-  actions.append(B('JSONを書き出す',()=>{
-   try{
-    downloadBackup(backupFile(localStorage.getItem(keys.horses)));
-    finish('ダウンロードを開始しました。保存先でファイルを確認してください。');
-   }catch(e){say('書き出し失敗：'+e.message,true);}
-  }));
+  actions.append(B('JSONを書き出す',downloadCurrent));
   showDate();
   p.append(note('全所有馬と血統を書き出します。'),recent,actions,
    note('iCloud DriveやGoogleドライブなどに保管する場合は、共有メニューかファイルアプリで保存先を選んでください。'));
  }
- p.append(E('h3','復元'),note('保存したJSONを開いてください。復元すると、このブラウザの全馬データが置き換わります。'));
+ p.append(E('h3','復元'),note('保存したJSONを選んで、復元する内容を確認してください。'));
  const inp=E('input');
+ const preview=E('div',undefined,'restore-preview');
+ preview.hidden=true;
  inp.type='file';
+ inp.className='restore-file';
  inp.accept='.json,application/json';
  inp.setAttribute('aria-label','復元するバックアップJSON');
  inp.onchange=async()=>{
+  preview.hidden=true;
+  preview.replaceChildren();
   const file=inp.files[0];
   if(!file)return;
+  say('');
   try{
    const next=M.checkBackup(JSON.parse(await file.text()));
    if(!inp.isConnected||inp.files[0]!==file)return;
-   if(confirm(`現在の${horses.length}頭を、バックアップの${next.length}頭で置き換えますか？`)){
-    persist(next);
-    migration=null;
-    treeViews.clear();
-    say('復元しました');
-    home();
-   }
-  }catch(e){say('復元失敗：'+e.message,true);}
+   assertStorageUnchanged();
+   const title=E('h4','復元内容を確認');
+   title.tabIndex=-1;
+   const actions=E('div',undefined,'row');
+   if(horses.length)actions.append(B('現在のデータを書き出す',downloadCurrent));
+   actions.append(B('全データを置き換えて復元',()=>{
+    try{
+     persist(next);
+     migration=null;
+     treeViews.clear();
+     say('復元しました');
+     home();
+    }catch(e){
+     preview.hidden=true;
+     preview.replaceChildren();
+     inp.focus();
+     say('復元失敗：'+e.message,true);
+    }
+   },'danger'),B('キャンセル',()=>{
+    preview.hidden=true;
+    preview.replaceChildren();
+    inp.focus();
+   }));
+   preview.append(title,E('p',file.name,'restore-filename'),
+    E('p',`現在の${horses.length}頭を、ファイルの${next.length}頭で置き換えます。`),actions);
+   preview.hidden=false;
+   title.focus();
+  }catch(e){if(inp.isConnected&&inp.files[0]===file)say('復元失敗：'+e.message,true);}
   finally{if(inp.files[0]===file)inp.value='';}
  };
- p.append(inp);
+ p.append(inp,preview);
  const archives=legacyExports();
  if(archives)p.append(archives);
  p.append(B('戻る',home));

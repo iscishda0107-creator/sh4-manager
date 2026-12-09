@@ -40,6 +40,29 @@ test('OCR reports legacy source, observed screen and missing results separately'
   assert.equal(result.totals.missing,1);
   assert.equal(result.byType.detail.exact,1);
   assert.equal(result.byType.hallApt.missing,1);
+  assert.deepEqual(result.screens,{exact:0,different:1,missing:1});
+});
+
+test('OCR compares results per image to spot missing and unexpected rows alongside correct field values', async () => {
+  const {checkOcr}=await import('../scripts/check-ocr.mjs');
+  const diagnostic={version,results:[
+    {type:'list',ocrEntries:[{馬名:'テストホース'},{}],entries:[]},
+    {type:'detail',entries:[]},
+    {type:'list',ocrEntries:[]},
+  ]};
+  const result=checkOcr(diagnostic,{images:[
+    {index:1,type:'list',entryCount:1,checks:[{path:['馬名'],expected:'テストホース'}]},
+    {index:2,type:'detail',entryCount:1,checks:[]},
+    {index:3,type:'list',entryCount:0,checks:[]},
+    {index:4,type:'hallApt',entryCount:1,checks:[]},
+  ]});
+  assert.equal(result.totals.exact,1);
+  assert.deepEqual(result.screens,{exact:3,different:0,missing:1});
+  assert.deepEqual(result.entryCounts,{exact:1,short:1,extra:1,missing:1,missingRows:2,extraRows:1});
+  assert.deepEqual(result.results.map(r=>r.observedEntryCount),[2,0,0,null]);
+  assert.throws(()=>checkOcr(diagnostic,{images:[
+    {index:1,type:'list',entryCount:0,checks:[{path:['馬名'],expected:'検証馬'}]},
+  ]}),/照合項目が不正/);
 });
 
 test('OCR reference refuses duplicate fields so the same value cannot inflate a score', async () => {

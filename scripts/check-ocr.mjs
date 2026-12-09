@@ -36,9 +36,14 @@ export function checkOcr(diagnostic,reference) {
     if(!validIndex(image?.index)||!names.has(image.type)||!Array.isArray(image.checks)||expectedImages.has(image.index)){
       throw Error('照合対象の番号、画面種別、項目を確認してください。');
     }
+    if(Object.hasOwn(image,'entryCount')&&!(Number.isSafeInteger(image.entryCount)&&image.entryCount>=0)){
+      throw Error(`画像${image.index}の照合件数が不正です。`);
+    }
     expectedImages.set(image.index,image);
   }
   const totals=counts(), byType={};
+  const screens={exact:0,different:0,missing:0};
+  const entryCounts={exact:0,short:0,extra:0,missing:0,missingRows:0,extraRows:0};
   const results=[];
   const indexes=[...new Set([...diagnostic.results.keys()].map(i=>i+1).concat([...expectedImages.keys()]))].sort((a,b)=>a-b);
   for(const index of indexes){
@@ -46,11 +51,29 @@ export function checkOcr(diagnostic,reference) {
     const expected=expectedImages.get(index);
     const original=Array.isArray(image?.ocrEntries);
     const entries=original?image.ocrEntries:image?.entries;
+    const observedType=image?type(image.type):null;
+    const observedEntryCount=Array.isArray(entries)?entries.length:null;
+    const expectedEntryCount=expected?.entryCount??null;
+    if(expected){
+      if(observedType===null)screens.missing++;
+      else if(observedType===expected.type)screens.exact++;
+      else screens.different++;
+    }
+    if(expectedEntryCount!==null&&observedEntryCount===null){
+      entryCounts.missing++;
+      entryCounts.missingRows+=expectedEntryCount;
+    }else if(expectedEntryCount!==null){
+      const delta=observedEntryCount-expectedEntryCount;
+      if(delta===0)entryCounts.exact++;
+      else if(delta<0){entryCounts.short++;entryCounts.missingRows-=delta;}
+      else{entryCounts.extra++;entryCounts.extraRows+=delta;}
+    }
     const score=counts(), comparisons=[];
     const seen=new Set();
     for(const check of expected?.checks??[]){
       const {entry=1,path,expected:value}=check??{};
       if(!validIndex(entry)||!Array.isArray(path)||!path.length||typeof value!=='string'||
+         (expectedEntryCount!==null&&entry>expectedEntryCount)||
          path.some(key=>typeof key!=='string'&&!(Number.isSafeInteger(key)&&key>=0))){
         throw Error(`画像${index}の照合項目が不正です。`);
       }
@@ -66,7 +89,7 @@ export function checkOcr(diagnostic,reference) {
     byType[category]??=counts();
     for(const [key,value] of Object.entries(score))byType[category][key]+=value;
     results.push({
-      index,type:image?type(image.type):null,expectedType:expected?.type??null,
+      index,type:observedType,expectedType:expected?.type??null,observedEntryCount,expectedEntryCount,
       originalSize:size(image?.diagnostics?.sourceWidth,image?.diagnostics?.sourceHeight),
       normalizedSize:size(image?.diagnostics?.width,image?.diagnostics?.height),
       seconds:number(image?.elapsedSeconds),ocrCalls:number(image?.ocrCalls),
@@ -78,7 +101,7 @@ export function checkOcr(diagnostic,reference) {
     imageCount:diagnostic.results.length,
     initialSeconds:number(diagnostic.timing?.initializationSeconds),
     elapsedSeconds:number(diagnostic.timing?.elapsedSeconds),
-    totals,byType,results,
+    totals,byType,screens,entryCounts,results,
   };
 }
 
