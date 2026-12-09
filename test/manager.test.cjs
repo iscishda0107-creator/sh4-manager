@@ -98,3 +98,33 @@ test('title footer OCR is skipped only for a complete nearby button after a blan
   assert.equal(titleNavigationAfter(image, sample({ arrow: false }), start), null);
   assert.equal(titleNavigationAfter({ height: top + 50 }, sample(), start), null);
 });
+
+test('OCR updates flag conflicting identity and preview only changes that would be applied', () => {
+  const horse = {
+    ...model.blank(), id:'existing', 馬名:'テストホース', 性別:'牝', 世代数:'2', 毛色:'鹿毛',
+    獲得賞金:'800', 父:'sire', 強さコメント:'潜在・下',
+  };
+  const candidate = {
+    馬名:'テストホース',
+    情報:{ 性別:'牡', 世代数:'２', 毛色:'', 獲得賞金:'900', 父:'other',
+      強さコメント:'怪物上・上', 詳細戦績:[{ グレード:'SWBC', '1着':'0' }] },
+  };
+  assert.deepEqual(model.ocrIdentityDifferences(candidate,horse), ['性別']);
+  assert.deepEqual(model.ocrChanges(candidate,horse).map(row=>row.field),
+    ['性別','世代数','獲得賞金','SWBC 1着']);
+  assert.equal(horse.獲得賞金,'800');
+});
+
+test('pedigree visits all reachable generations and shows repeated ancestors once', () => {
+  const make = (id,父='',母='') => ({id,父,母});
+  const family = [
+    make('g0','g1','aunt'),make('g1','g2'),make('aunt','g2','missing'),
+    make('g2','g3'),make('g3','g4'),make('g4'),
+    make('child','g0'),make('grandchild','child'),make('great','grandchild'),
+    make('unrelated'),
+  ];
+  const tree=model.pedigree(family,'g0');
+  assert.deepEqual(tree.ancestors.map(row=>row.map(h=>h.id)),[['g1','aunt'],['g2'],['g3'],['g4']]);
+  assert.deepEqual(tree.descendants.map(row=>row.map(h=>h.id)),[['child'],['grandchild'],['great']]);
+  assert.deepEqual(model.pedigree(family,'unknown'),{ancestors:[],descendants:[]});
+});

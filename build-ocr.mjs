@@ -1,8 +1,12 @@
-import { copyFile, mkdir, readdir, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 
 const sdk = 'node_modules/@paddleocr/paddleocr-js/dist';
 const output = 'site/vendor';
+const ortDist = 'node_modules/onnxruntime-web/dist';
+const wasmName = 'ort-wasm-simd-threaded.jsep.wasm';
+const wasmVersion = createHash('sha256').update(await readFile(ortDist + '/' + wasmName)).digest('hex');
 
 await mkdir(output + '/assets', { recursive: true });
 await build({
@@ -24,9 +28,9 @@ if (workerEntries.length !== 1) throw new Error('Expected one PaddleOCR worker e
 await writeFile(
   output + '/profiled-worker.mjs',
   `import ${JSON.stringify('./assets/' + workerEntries[0])};
-import { createModelCache } from '../ocr-model-cache.mjs?v=1';
+import { createModelCache } from '../ocr-model-cache.mjs?v=2';
 
-const modelCache = createModelCache(new URL('../', self.location.href));
+const modelCache = createModelCache(new URL('../', self.location.href), self, ${JSON.stringify(wasmVersion)});
 self.fetch = modelCache.fetch;
 
 const assetNames = new Set([
@@ -46,11 +50,11 @@ self.addEventListener('message', ({ data }) => {
       encodedBodyBytes: entry.encodedBodySize,
     }];
   });
-  self.postMessage({ kind: 'sh4-init-profile', resources, modelCache: modelCache.entries });
+  self.postMessage({ kind: 'sh4-init-profile', resources, modelCache: modelCache.entries, runtimeCache: modelCache.runtime });
 });
 `,
 );
 for (const extension of ['mjs', 'wasm']) {
   const file = 'ort-wasm-simd-threaded.jsep.' + extension;
-  await copyFile('node_modules/onnxruntime-web/dist/' + file, output + '/' + file);
+  await copyFile(ortDist + '/' + file, output + '/' + file);
 }

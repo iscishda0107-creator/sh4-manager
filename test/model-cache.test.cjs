@@ -88,3 +88,31 @@ test('a missing version manifest leaves the ordinary model URL usable', async ()
   assert.equal((await worker.fetch(model)).url, model);
   assert.equal(stored.size, 0);
 });
+
+test('WASM reuses a matching runtime version with the streaming compiler media type', async () => {
+  const { createModelCache } = await import('../site/ocr-model-cache.mjs');
+  const { environment, stored } = fixture();
+  const wasmURL = new URL('vendor/ort-wasm-simd-threaded.jsep.wasm',base);
+  const version = 'c'.repeat(64);
+  const calls = [];
+  environment.fetch = async (input,options) => {
+    calls.push([String(input),options]);
+    const response = new Response('wasm', {headers:{'content-type':'application/wasm'}});
+    Object.defineProperty(response,'url',{value:String(input)});
+    return response;
+  };
+  const first=createModelCache(base,environment,version);
+  const options={credentials:'same-origin'};
+  assert.equal(await (await first.fetch(wasmURL,options)).text(),'wasm');
+  const second=createModelCache(base,environment,version);
+  const fromCache=await second.fetch(wasmURL,options);
+  assert.equal(fromCache.headers.get('content-type'),'application/wasm');
+  assert.equal(await fromCache.text(),'wasm');
+  assert.equal(second.runtime[0].source,'runtime-cache');
+  assert.deepEqual(calls,[[wasmURL.href+'?runtime='+version,options]]);
+
+  const version2='d'.repeat(64);
+  await createModelCache(base,environment,version2).fetch(wasmURL,options);
+  assert.equal(stored.size,1);
+  assert.equal(stored.get(wasmURL.href).headers.get('x-sh4-model-version'),version2);
+});

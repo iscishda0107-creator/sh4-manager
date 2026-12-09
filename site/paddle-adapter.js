@@ -31,7 +31,7 @@ async function create(version,onResult=()=>{},onInitialization=()=>{}){
  if(version!=='PP-OCRv6-medium')throw Error('未対応モデル');
  const importMs=Math.round(performance.now()-started);
  const asset=n=>({url:new URL('models/'+n+'.tar',base).href});
- const worker=new Worker(new URL('vendor/profiled-worker.mjs?v=2',base),{type:'module'});
+ const worker=new Worker(new URL('vendor/profiled-worker.mjs?v=3',base),{type:'module'});
  let instance;
  try {
   instance=await PaddleOCR.create({textDetectionModelName:'PP-OCRv6_medium_det',textDetectionModelAsset:asset('PP-OCRv6_medium_det'),textRecognitionModelName:'PP-OCRv6_medium_rec',textRecognitionModelAsset:asset('PP-OCRv6_medium_rec'),worker:{createWorker:()=>worker},textRecognitionBatchSize:1,ortOptions:{backend:'wasm',numThreads:1,wasmPaths:new URL('vendor/',base).href}});
@@ -47,6 +47,7 @@ async function create(version,onResult=()=>{},onInitialization=()=>{}){
   worker.removeEventListener('message',receiveProfile);
   profile.resources=data.resources;
   profile.modelCache=data.modelCache;
+  profile.runtimeCache=data.runtimeCache;
  };
  worker.addEventListener('message',receiveProfile);
  worker.postMessage({kind:'sh4-init-profile-request'});
