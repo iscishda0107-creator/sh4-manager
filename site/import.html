@@ -1,7 +1,8 @@
 <!doctype html><html lang="ja"><head><meta charset="utf-8"><link rel="icon" href="icon.svg" type="image/svg+xml"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>SH4 管理アプリ 認識モジュール v01</title><style>
 :root{color-scheme:dark;--bg:#10151a;--panel:#1a222b;--line:#35424f;--muted:#b0bdc9;--accent:#65d7b1}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f0f4f7;font:16px/1.55 system-ui,sans-serif}main{max-width:800px;margin:auto;padding:20px 14px 60px}h1{font-size:26px;margin:0}h2{font-size:19px;margin:0 0 12px}h3{font-size:16px;margin:0 0 10px}p{margin:8px 0}.muted,small{color:var(--muted)}.tag{font-size:12px;color:var(--accent);letter-spacing:.1em}section,article{background:var(--panel);border:1px solid var(--line);padding:16px;border-radius:14px;margin:14px 0}button,input,select,textarea{font:inherit;color:inherit}button,.pick{display:inline-block;background:#263642;border:1px solid #435563;border-radius:10px;padding:11px 15px;cursor:pointer;text-align:center}button.primary{background:var(--accent);color:#10271f;font-weight:700;border:0}button:disabled{opacity:.45;cursor:default}.pick{width:100%;margin-bottom:10px}input[type=file]{position:absolute;width:1px;height:1px;opacity:0}input:focus-visible+.pick{outline:2px solid white}.actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}select,input[type=text],textarea{width:100%;border:1px solid #495663;background:#10171e;border-radius:8px;padding:8px}textarea{min-height:90px;resize:vertical}label.field{display:block;color:var(--muted);font-size:13px;margin:8px 0}.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px}.wide{grid-column:1/-1}.file{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}.file img{width:52px;height:82px;object-fit:contain;background:#10171e;border-radius:5px}.file span{overflow-wrap:anywhere;flex:1;font-size:13px}.file select{font-size:13px;max-width:145px}.result-head{display:flex;align-items:center;gap:10px}.result-head img{width:44px;height:68px;object-fit:contain}.result-head div{min-width:0;overflow-wrap:anywhere}progress{width:100%;accent-color:var(--accent)}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:#11171d;padding:10px;border-radius:8px}.warn{color:#ffca83}.ok{color:var(--accent)}summary{cursor:pointer}.line{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}.empty{padding:12px;color:var(--muted);text-align:center}footer{font-size:12px;color:var(--muted)}
 table.stats{width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed}.stats th,.stats td{padding:3px;border:1px solid var(--line);text-align:center}.stats th:first-child{width:20%}.stats input{width:100%;min-width:0;padding:4px 1px;text-align:center;font-size:12px}.scroll{overflow-x:auto}.stats{min-width:500px}.stats th{color:var(--muted)} .stats input[type=text]{border-radius:4px} .style-preview{grid-column:1/-1}.style-preview img{display:block;max-width:100%;height:auto;margin-top:8px}
-</style></head><body><main><div class="tag">UNOFFICIAL • SH4 IMPORT v01</div><a href="index.html" style="color:var(--accent)">← 所有馬管理に戻る</a><h1>スクショ取り込み</h1><p class="muted">画像から所有馬の登録候補を抽出し、確認した候補を管理画面へ渡します。</p><section><h2>01　スクリーンショット</h2><input id="files" type="file" accept="image/*" multiple><label class="pick" for="files">＋ 画像を選択（複数可）</label><div id="queue" class="empty">画像を選んでください</div><p><small>画面種類は自動判定。必要なら画像ごとに指定できます。標準モードは大きなOCR用画像のサイズを抑え、短時間の打ち切りや同一領域の自動再試行を行いません。未認識が残った画像は精密モードで再実行できます。画像は元のサイズ推奨。</small></p><label class="field">認識エンジン<select id="engine"><option value="medium" selected>PP-OCRv6 medium（RapidAIモデル・端末内）</option><option value="tesseract">Tesseract（補助用）</option></select></label><p class="muted"><small>認識はブラウザ内で行います。初回はモデルと実行ライブラリの取得に約185MBの通信が必要です。画像は外部OCRサービスに送信しません。</small></p><label class="field">認識モード<select id="mode"><option value="fast">標準（大きい領域の文字検出を高速化）</option><option value="precision">精密（従来画質・不足項目補完）</option></select></label><label><input id="reuse" type="checkbox"> 同じ画像の認識結果を再利用（このページ内のみ）</label><div class="actions"><button class="primary" id="start" disabled>認識を開始</button><button id="stop" disabled>中止</button><button id="clear">クリア</button></div><progress id="progress" max="100" value="0"></progress><p id="status" role="status" aria-live="polite">待機中</p><p class="muted"><small>HTTPSの静的ホスティングに配置して利用します。自宅PCや課金設定は不要。モデルの取得や認識には通信・端末メモリが必要です。読み込みエラー時は結果を確認してください。</small></p></section><section><h2>02　認識結果</h2><p class="muted">空欄は未認識。結果は編集できます。馬名のない画面は対象馬名を手入力してください。馬名が完全一致する候補は統合プレビューで確認できます。同名馬・矛盾は確認してください。</p><div id="merged"></div><div id="results"><div class="empty">結果はここに表示されます</div></div><div class="actions"><button class="primary" id="transfer" disabled>確認候補を管理画面へ</button><button id="export" disabled>検証結果をJSON保存</button><button id="copy" disabled>結果をコピー</button></div></section><footer>非公式・個人用試作版。セガの公式サービスとは無関係です。OCRモデルはRapidAIのPP-OCRv6 medium。ブラウザでの実行にはPaddleOCR.jsを使用します。</footer></main>
+button[hidden]{display:none}
+</style></head><body><main><div class="tag">UNOFFICIAL • SH4 IMPORT v01</div><a href="index.html" style="color:var(--accent)">← 所有馬管理に戻る</a><h1>スクショ取り込み</h1><p class="muted">画像から所有馬の登録候補を抽出し、確認した候補を管理画面へ渡します。</p><section><h2>01　スクリーンショット</h2><input id="files" type="file" accept="image/*" multiple><label class="pick" for="files">＋ 画像を選択（複数可）</label><div id="queue" class="empty">画像を選んでください</div><p><small>画面種類は自動判定。必要なら画像ごとに指定できます。標準モードは大きなOCR用画像のサイズを抑え、短時間の打ち切りや同一領域の自動再試行を行いません。未認識が残った画像は精密モードで再実行できます。画像は元のサイズ推奨。</small></p><label class="field">認識エンジン<select id="engine"><option value="medium" selected>PP-OCRv6 medium（RapidAIモデル・端末内）</option><option value="tesseract">Tesseract（補助用）</option></select></label><p class="muted"><small>認識はブラウザ内で行います。初回はモデルと実行ライブラリの取得に約185MBの通信が必要です。画像は外部OCRサービスに送信しません。</small></p><label class="field">認識モード<select id="mode"><option value="fast">標準（大きい領域の文字検出を高速化）</option><option value="precision">精密（従来画質・不足項目補完）</option></select></label><label><input id="reuse" type="checkbox"> 同じ画像の認識結果を再利用（このページ内のみ）</label><div class="actions"><button class="primary" id="start" disabled>認識を開始</button><button id="retry" disabled hidden>未処理・失敗分だけ再試行</button><button id="stop" disabled>中止</button><button id="clear">クリア</button></div><progress id="progress" max="100" value="0"></progress><p id="status" role="status" aria-live="polite">待機中</p><p class="muted"><small>HTTPSの静的ホスティングに配置して利用します。自宅PCや課金設定は不要。モデルの取得や認識には通信・端末メモリが必要です。読み込みエラー時は結果を確認してください。</small></p></section><section><h2>02　認識結果</h2><p class="muted">空欄は未認識。結果は編集できます。馬名のない画面は対象馬名を手入力してください。馬名が完全一致する候補は統合プレビューで確認できます。同名馬・矛盾は確認してください。</p><div id="merged"></div><div id="results"><div class="empty">結果はここに表示されます</div></div><div class="actions"><button class="primary" id="transfer" disabled>確認候補を管理画面へ</button><button id="export" disabled>検証結果をJSON保存</button><button id="copy" disabled>結果をコピー</button></div></section><footer>非公式・個人用試作版。セガの公式サービスとは無関係です。OCRモデルはRapidAIのPP-OCRv6 medium。ブラウザでの実行にはPaddleOCR.jsを使用します。</footer></main>
 <script src="model.js?v=6"></script><script src="layout.js?v=18"></script><script src="speed.js?v=11"></script><script src="paddle-adapter.js?v=17"></script><script>
 'use strict';
 const $=id=>document.getElementById(id), types={auto:'自動判定',list:'自己所有馬一覧',detail:'現役馬・戦績',titles:'現役馬・タイトル',apt:'現役馬・適性',hallApt:'殿堂馬・適性',hallStats:'殿堂馬・現役戦績',crown:'戴冠情報（部分画像）',other:'その他'};
@@ -10,7 +11,16 @@ let engine="medium", activeEngine=null; let mode="fast", desiredWhitelist="", la
 let headerCache, modelPreparation;
 const sessionCache=new SH4Speed.Cache(32,24*1024*1024);
 function el(tag,txt,cls){const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e;}
-function ui(){ $('start').disabled=busy||!queue.length;$('mode').disabled=busy;$('engine').disabled=busy;$('reuse').disabled=busy;$('stop').disabled=!busy;$('clear').disabled=busy;$('files').disabled=busy;$('export').disabled=busy||!results.length;$('copy').disabled=busy||!results.length;$('transfer').disabled=busy||!results.some(r=>r.entries.length);document.querySelectorAll('#queue select,#queue button').forEach(e=>e.disabled=busy); }
+function retryItems(){
+ const recognized=new Set(results.filter(r=>r.entries.length).map(r=>r.url));
+ return queue.filter(item=>!recognized.has(item.url));
+}
+function ui(){ $('start').disabled=busy||!queue.length;$('mode').disabled=busy;$('engine').disabled=busy;$('reuse').disabled=busy;$('stop').disabled=!busy;$('clear').disabled=busy;$('files').disabled=busy;$('export').disabled=busy||!results.length;$('copy').disabled=busy||!results.length;$('transfer').disabled=busy||!results.some(r=>r.entries.length);
+ const retry=$('retry');
+ retry.hidden=!results.length||!retryItems().length;
+ retry.disabled=busy||retry.hidden;
+ document.querySelectorAll('#queue select,#queue button,#results input,#results textarea').forEach(e=>e.disabled=busy);
+}
 function renderQueue(){const q=$('queue');q.replaceChildren();q.className=queue.length?'':'empty';if(!queue.length)q.textContent='画像を選んでください';queue.forEach((f,i)=>{let d=el('div',undefined,'file'),img=el('img');img.src=f.url;img.alt='選択画像';d.append(img,el('span',f.file.name));let s=el('select');s.setAttribute('aria-label','画像の種類');for(const [k,v] of Object.entries(types)){let o=el('option',v);o.value=k;s.append(o);}s.value=f.type;s.onchange=()=>f.type=s.value;let b=el('button','×');b.setAttribute('aria-label','画像を削除');b.onclick=()=>{URL.revokeObjectURL(f.url);queue.splice(i,1);renderQueue();};d.append(s,b);q.append(d);});ui();}
 $('files').onchange=e=>{for(const f of e.target.files)queue.push({file:f,url:URL.createObjectURL(f),type:'auto'});e.target.value='';renderQueue();};
 $('clear').onclick=()=>{queue.forEach(f=>URL.revokeObjectURL(f.url));queue=[];results=[];renderQueue();renderResults();$('progress').value=0;$('status').textContent='待機中';};
@@ -400,14 +410,23 @@ function renderResults(){const root=$('results');root.replaceChildren();renderMe
 function imageElapsedMs(start){
  return Math.max(0,performance.now()-start-(imageProfile.stages.modelWaitMs??0));
 }
-$('start').onclick=async()=>{
+async function runRecognition(items,retry){
+ if(busy||!items.length)return;
  busy=true;
  cancelled=false;
  desiredWhitelist='';
  mode=$('mode').value;
  engine=$('engine').value;
  if(activeEngine!==engine){controller?.abort();controller=null;activeEngine=engine;}
- results=[];
+ results=retry?results.filter(r=>r.url):[];
+ const positions=new Map(results.map((r,i)=>[r.url,i])), processed=[];
+ function record(result){
+  result.engine=engine;
+  result.mode=mode;
+  if(!positions.has(result.url))positions.set(result.url,results.length);
+  results[positions.get(result.url)]=result;
+  processed.push(result);
+ }
  renderResults();
  ui();
  const start=performance.now();
@@ -415,16 +434,16 @@ $('start').onclick=async()=>{
  headerCache=new SH4Speed.Cache(12,12*1024*1024);
  modelPreparation=null;
  runStats={initializationSeconds:0,elapsedSeconds:null,ocrCalls:0,workerReused:!!controller?.worker,
-  engine,mode,workerRestarts:0,timeouts:0,cacheHits:0,failedImages:0};
+  engine,mode,retry,requestedImages:items.length,workerRestarts:0,timeouts:0,cacheHits:0,failedImages:0};
  let completed=false;
  try{
   if(!controller||controller.aborted)controller=newController();
   $('status').textContent='画像を確認中';
-  for(let i=0;i<queue.length;i++){
+  for(let i=0;i<items.length;i++){
    check();
-   phase=`画像 ${i+1}/${queue.length}`;
-   $('progress').value=i/queue.length*100;
-   const started=performance.now(), calls=ocrCalls, item=queue[i];
+   phase=`画像 ${i+1}/${items.length}`;
+   $('progress').value=i/items.length*100;
+   const started=performance.now(), calls=ocrCalls, item=items[i];
    imageProfile={calls:[],stages:{},timeouts:[]};
    try{
     desiredWhitelist='';
@@ -455,24 +474,24 @@ $('start').onclick=async()=>{
     r.profile.otherMs=Math.max(0,Math.round(elapsed)-imageProfile.calls.reduce((a,b)=>a+b.totalMs,0));
     r.elapsedSeconds=+(elapsed/1000).toFixed(2);
     r.ocrCalls=ocrCalls-calls;
-    results.push(r);
+    record(r);
    }catch(e){
     if(cancelled)throw e;
     runStats.failedImages++;
-    results.push({file:item.file.name,url:item.url,type:'other',entries:[],raw:'',notes:['処理失敗：'+e.message],
+    record({file:item.file.name,url:item.url,type:'other',entries:[],raw:'',notes:['処理失敗：'+e.message],
      profile:imageProfile,elapsedSeconds:+(imageElapsedMs(started)/1000).toFixed(2),ocrCalls:ocrCalls-calls});
    }finally{
     runStats.timeouts+=imageProfile.calls.filter(x=>x.timeout).length;
     imageProfile=null;
    }
-   $('status').textContent=`処理済み ${i+1}/${queue.length}枚（再起動 ${runStats.workerRestarts}回）`;
+   $('status').textContent=`処理済み ${i+1}/${items.length}枚（再起動 ${runStats.workerRestarts}回）`;
    await new Promise(resolve=>setTimeout(resolve,0));
   }
   check();
   $('progress').value=100;
   completed=true;
   const failure=runStats.failedImages?` / 失敗 ${runStats.failedImages}枚`:'';
-  $('status').textContent=`完了：${results.length}枚・${((performance.now()-start)/1000).toFixed(2)}秒（OCR ${ocrCalls}回 / 時間制限 ${runStats.timeouts}回 / 再利用 ${runStats.cacheHits}枚${failure}）`;
+  $('status').textContent=`完了：${processed.length}枚・${((performance.now()-start)/1000).toFixed(2)}秒（OCR ${ocrCalls}回 / 時間制限 ${runStats.timeouts}回 / 再利用 ${runStats.cacheHits}枚${failure}）`;
  }catch(e){
   $('status').textContent='停止：'+e.message;
   if(!results.length)results.push({file:'初期化・処理エラー',type:'other',entries:[],raw:'',notes:[String(e?.stack||e?.message||e)]});
@@ -482,12 +501,13 @@ $('start').onclick=async()=>{
   if(!completed)controller?.abort();
   runStats.elapsedSeconds=+((performance.now()-start)/1000).toFixed(2);
   runStats.ocrCalls=ocrCalls;
+  runStats.resultIndices=processed.map(r=>positions.get(r.url)+1);
   runStats.initializationSeconds=+(controller?.takeInitMs()/1000||0).toFixed(2);
   busy=false;
   const rt=performance.now();
   renderResults();
   runStats.finalRenderMs=Math.round(performance.now()-rt);
-  const calls=results.flatMap(r=>r.profile?.calls||[]);
+  const calls=processed.flatMap(r=>r.profile?.calls||[]);
   runStats.engineCalls=Object.fromEntries([...new Set(calls.map(x=>x.engine))].map(k=>[k,calls.filter(x=>x.engine===k).length]));
   runStats.ocrRecognizeSeconds=+(calls.reduce((n,x)=>n+x.recognizeMs,0)/1000).toFixed(2);
   runStats.slowCalls=calls.filter(x=>x.recognizeMs>=10000).length;
@@ -495,8 +515,10 @@ $('start').onclick=async()=>{
   runStats.originalOcrPixels=calls.reduce((n,x)=>n+x.originalWidth*x.originalHeight,0);
   ui();
  }
-};
-function json(){return JSON.stringify({version:'sh4-import-medium-v01',engine,baseline:'v11',pipeline:'v25',timing:runStats,exportedAt:new Date().toISOString(),mergedCandidates:mergeCandidates(),possibleMatches:findSimilar(mergeCandidates()),results:results.map(({url,stylePreview,...r})=>r)},null,2);}
+}
+$('start').onclick=()=>runRecognition(queue,false);
+$('retry').onclick=()=>runRecognition(retryItems(),true);
+function json(){return JSON.stringify({version:'sh4-import-medium-v01',engine,baseline:'v11',pipeline:'v26',timing:runStats,exportedAt:new Date().toISOString(),mergedCandidates:mergeCandidates(),possibleMatches:findSimilar(mergeCandidates()),results:results.map(({url,stylePreview,...r})=>r)},null,2);}
 $('transfer').onclick=()=>{try{const candidates=mergeCandidates();if(!candidates.length)throw Error('馬名を確認してください');const key=SH4.storageKeys.draft;const previous=JSON.parse(sessionStorage.getItem(key)||'[]');sessionStorage.setItem(key,JSON.stringify([...previous,...candidates]));location.href='index.html';}catch(e){$('status').textContent='候補を渡せません：'+e.message;}};
 $('export').onclick=()=>{let u=URL.createObjectURL(new Blob([json()],{type:'application/json'})),a=el('a');a.href=u;a.download='SH4_import_medium_v01_'+engine+'_results.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(json());$('status').textContent='結果をコピーしました';}catch{let a=el('textarea');a.value=json();document.body.append(a);a.select();let ok=document.execCommand('copy');a.remove();$('status').textContent=ok?'結果をコピーしました':'コピーできません。JSON保存を使用してください。';}};renderQueue();renderResults();
