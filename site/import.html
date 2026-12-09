@@ -70,7 +70,7 @@ $('files').onchange=e=>{
  renderQueue();
 };
 $('clear').onclick=()=>{
- if(results.some(hasEditedResult)&&!confirm('選んだ画像、取り込み候補、手入力した修正を消しますか？'))return;
+ if(results.some(hasEditedResult)&&!confirm('選んだ画像、取り込み候補、手入力した修正や補完した値を消しますか？'))return;
  const previous=[...queue,...results];queue=[];results=[];releaseUnusedImages(previous);renderQueue();renderResults();$('progress').value=0;$('status').textContent='待機中';
 };
 $('stop').onclick=()=>{cancelled=true;controller?.abort();$('status').textContent='中止しています';};
@@ -521,11 +521,28 @@ function focusPrecisionResult(result){
  const card=$('results').children[results.indexOf(result)];
  card?.querySelector('.precision-review h4, [data-precision-url]:not([hidden])')?.focus();
 }
-function precisionControls(result){
+function precisionSupplements(result,candidate){
+ if(result.url!==candidate.url||result.type!==candidate.type||
+  !['detail','titles','apt','hallStats','hallApt'].includes(result.type)||
+  result.entries.length!==1||candidate.entries.length!==1)return [];
+ const current=result.entries[0], before=result.ocrEntries?.[0], after=candidate.entries[0];
+ const name=compact(current.馬名);
+ if(!before||!validName(name)||name!==compact(after.馬名)||
+  candidate.diagnostics?.nameReadings?.some(reading=>compact(reading)!==name)||
+  ['性別','世代数','毛色','状態'].some(field=>{
+   const old=compact(current[field]), next=compact(after[field]);
+   return old&&next&&old!==next;
+  }))return [];
+ const fields=['性別','世代数','年齢区分','毛色','馬体重','獲得賞金','脚質','距離',...aptLeft,...aptRight];
+ return fields.filter(field=>current[field]===''&&before[field]===''&&compact(after[field])&&
+  !after[field].includes('要確認')&&!candidate.notes.some(note=>note.startsWith(field+'：')&&note.includes('要確認')))
+  .map(field=>[field,after[field]]);
+}
+function precisionControls(result,article){
  const controls=el('div');
  const review=precisionReviews.get(result);
  if(!review?.candidate){
-  if(review)controls.append(el('p',review.message,'warn'));
+  if(review)controls.append(el('p',review.message,review.filled?'ok':'warn'));
   const button=el('button','この画像を精密モードで再認識');
   button.dataset.precisionUrl=result.url;
   button.onclick=async()=>{
@@ -544,6 +561,30 @@ function precisionControls(result){
  const heading=el('h4',`精密認識の候補 ${candidate.entries.length}件`);
  heading.tabIndex=-1;
  controls.append(heading,el('p',`${types[candidate.type]||candidate.type}。現在の候補はこの欄の下に表示しています。`,'muted'));
+ const supplement=el('details'), summary=el('summary'), values=el('ul');
+ const fill=el('button','空欄だけ補う');
+ function showSupplements(){
+  const fields=precisionSupplements(result,candidate);
+  supplement.hidden=!fields.length;
+  summary.textContent=`補える空欄 ${fields.length}項目`;
+  values.replaceChildren(...fields.map(([field,value])=>el('li',`${field}　${value}`)));
+ }
+ fill.onclick=()=>{
+  const fields=precisionSupplements(result,candidate);
+  if(!fields.length)return;
+  const info=Object.fromEntries(fields);
+  Object.assign(result.entries[0],info);
+  result.precisionSupplements={...result.precisionSupplements,...info};
+  precisionReviews.set(result,{filled:true,message:`空欄 ${fields.length}項目を補いました。`});
+  if(runStats===review.timing)runStats.reviewOutcome='supplemented';
+  renderResults();
+  focusPrecisionResult(result);
+ };
+ supplement.open=true;
+ supplement.append(summary,values,fill);
+ controls.append(supplement);
+ showSupplements();
+ article.addEventListener('input',showSupplements);
  for(const note of candidate.notes)controls.append(el('p',note,'warn'));
  candidate.entries.forEach((entry,i)=>{
   const details=el('details');
@@ -561,7 +602,7 @@ function precisionControls(result){
  const actions=el('div',undefined,'actions');
  const accept=el('button','この結果に置き換える'), discard=el('button','前の候補を使う');
  accept.onclick=()=>{
-  if(hasEditedResult(result)&&!confirm('この画像の手入力した修正を消し、精密認識の候補に置き換えますか？'))return;
+  if(hasEditedResult(result)&&!confirm('この画像の手入力した修正や補完した値を消し、精密認識の候補に置き換えますか？'))return;
   const index=results.indexOf(result);
   results[index]=candidate;
   if(runStats===review.timing){
@@ -581,7 +622,7 @@ function precisionControls(result){
  controls.append(actions);
  return controls;
 }
-function renderResults(){const root=$('results');root.replaceChildren();renderMerged();if(!results.length){root.append(el('div','結果はここに表示されます','empty'));ui();return;}results.forEach(r=>{let a=el('article'),head=el('div',undefined,'result-head'),im=el('img');if(r.url)im.src=r.url;im.alt='元画像';let text=el('div');text.append(el('h3',types[r.type]||r.type),el('small',r.file+(r.elapsedSeconds!=null?` / ${r.elapsedSeconds}秒・OCR ${r.ocrCalls}回`:'')));if(r.url)text.append(el('br'),originalImageLink(r));head.append(im,text);a.append(head);if(r.url&&r.entries.length)a.append(precisionControls(r));for(const n of r.notes||[])a.append(el('p',n,'warn'));r.entries.forEach((entry,i)=>{let d=el('div',undefined,'line');d.append(el('h3',`登録候補 ${i+1}`));let fields=el('div',undefined,'fields');for(const [k,v] of Object.entries(entry)){if(k==='詳細戦績')continue;let multi=['獲得タイトル','戴冠情報','主な勝鞍','特性'].includes(k),l=el('label',k,'field'+(multi||k==='馬名'?' wide':'')),inp=el(multi?'textarea':'input');if(!multi)inp.type='text';inp.value=v??'';inp.placeholder='未認識・未登録';inp.oninput=()=>{entry[k]=inp.value;d.querySelector('.stats')?.dispatchEvent(new Event('refreshstats'));renderMerged();};l.append(inp);fields.append(l);if(k==='脚質'&&r.stylePreview)fields.append(stylePreview(r.stylePreview));}d.append(fields);for(const w of entryWarnings(r,entry).filter(x=>!entry.詳細戦績||!checkStats(entry).includes(x)))d.append(el('p',w,'warn'));if(entry.詳細戦績)d.append(statsEditor(entry));a.append(d);});let det=el('details'),s=el('summary','全文OCR・診断情報');det.append(s,el('pre',r.raw||'（なし）'));if(r.diagnostics)det.append(el('pre',JSON.stringify(r.diagnostics,null,2)));if(r.profile)det.append(el('pre',JSON.stringify(r.profile,null,2)));if(r.titleRegions?.length)det.append(el('pre',JSON.stringify(r.titleRegions,null,2)));a.append(det);root.append(a);});ui();}
+function renderResults(){const root=$('results');root.replaceChildren();renderMerged();if(!results.length){root.append(el('div','結果はここに表示されます','empty'));ui();return;}results.forEach(r=>{let a=el('article'),head=el('div',undefined,'result-head'),im=el('img');if(r.url)im.src=r.url;im.alt='元画像';let text=el('div');text.append(el('h3',types[r.type]||r.type),el('small',r.file+(r.elapsedSeconds!=null?` / ${r.elapsedSeconds}秒・OCR ${r.ocrCalls}回`:'')));if(r.url)text.append(el('br'),originalImageLink(r));head.append(im,text);a.append(head);if(r.url&&r.entries.length)a.append(precisionControls(r,a));for(const n of r.notes||[])a.append(el('p',n,'warn'));r.entries.forEach((entry,i)=>{let d=el('div',undefined,'line');d.append(el('h3',`登録候補 ${i+1}`));let fields=el('div',undefined,'fields');for(const [k,v] of Object.entries(entry)){if(k==='詳細戦績')continue;let multi=['獲得タイトル','戴冠情報','主な勝鞍','特性'].includes(k),l=el('label',k,'field'+(multi||k==='馬名'?' wide':'')),inp=el(multi?'textarea':'input');if(!multi)inp.type='text';inp.value=v??'';inp.placeholder='未認識・未登録';inp.oninput=()=>{entry[k]=inp.value;d.querySelector('.stats')?.dispatchEvent(new Event('refreshstats'));renderMerged();};l.append(inp);fields.append(l);if(k==='脚質'&&r.stylePreview)fields.append(stylePreview(r.stylePreview));}d.append(fields);for(const w of entryWarnings(r,entry).filter(x=>!entry.詳細戦績||!checkStats(entry).includes(x)))d.append(el('p',w,'warn'));if(entry.詳細戦績)d.append(statsEditor(entry));a.append(d);});let det=el('details'),s=el('summary','全文OCR・診断情報');det.append(s,el('pre',r.raw||'（なし）'));if(r.diagnostics)det.append(el('pre',JSON.stringify(r.diagnostics,null,2)));if(r.profile)det.append(el('pre',JSON.stringify(r.profile,null,2)));if(r.titleRegions?.length)det.append(el('pre',JSON.stringify(r.titleRegions,null,2)));a.append(det);root.append(a);});ui();}
 function imageElapsedMs(start){
  return Math.max(0,performance.now()-start-(imageProfile.stages.modelWaitMs??0));
 }
@@ -706,13 +747,13 @@ async function runRecognition(items,retry,reviewPrevious){
 }
 $('start').onclick=()=>{
  if(results.some(r=>r.entries.length)){
-  const replacement=results.some(hasEditedResult)?'今の候補と手入力した修正を消し':'今の候補を消し';
+  const replacement=results.some(hasEditedResult)?'今の候補と手入力した修正や補完した値を消し':'今の候補を消し';
   if(!confirm(`${replacement}、選択中の全画像を再認識しますか？`))return;
  }
  return runRecognition(queue,false);
 };
 $('retry').onclick=()=>runRecognition(retryItems(),true);
-function json(){return JSON.stringify({version:'sh4-import-medium-v01',engine,baseline:'v11',pipeline:'v30',timing:runStats,exportedAt:new Date().toISOString(),mergedCandidates:mergeCandidates(),possibleMatches:findSimilar(mergeCandidates()),results:results.map(({url,stylePreview,...r})=>r)},null,2);}
+function json(){return JSON.stringify({version:'sh4-import-medium-v01',engine,baseline:'v11',pipeline:'v31',timing:runStats,exportedAt:new Date().toISOString(),mergedCandidates:mergeCandidates(),possibleMatches:findSimilar(mergeCandidates()),results:results.map(({url,stylePreview,...r})=>r)},null,2);}
 $('transfer').onclick=()=>{try{const candidates=mergeCandidates();if(!candidates.length)throw Error('馬名を確認してください');const key=SH4.storageKeys.draft;const previous=JSON.parse(sessionStorage.getItem(key)||'[]');sessionStorage.setItem(key,JSON.stringify([...previous,...candidates]));location.href='index.html';}catch(e){$('status').textContent='候補を渡せません：'+e.message;}};
 $('export').onclick=()=>{let u=URL.createObjectURL(new Blob([json()],{type:'application/json'})),a=el('a');a.href=u;a.download='SH4_import_medium_v01_'+engine+'_results.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(json());$('status').textContent='結果をコピーしました';}catch{let a=el('textarea');a.value=json();document.body.append(a);a.select();let ok=document.execCommand('copy');a.remove();$('status').textContent=ok?'結果をコピーしました':'コピーできません。JSON保存を使用してください。';}};renderQueue();renderResults();
