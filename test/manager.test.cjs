@@ -156,6 +156,28 @@ test('same-name screenshots stay separate when identity is ambiguous regardless 
   assert.deepEqual(model.ocrGroups([sparse,make(0)]),[[sparse],[make(0)]]);
 });
 
+test('same-name stable and hall screenshots combine only within the same stage', () => {
+  const make = (imageIndex, stage) => ({
+    name:'同名馬', imageIndex, stage, info:{性別:'牡',世代数:'5',毛色:'鹿毛'},
+  });
+  const stable=make(0,'所有馬'), hall=make(1,'殿堂馬'), partial=make(2,'');
+  const stableApt=make(3,'所有馬'), hallApt=make(4,'殿堂馬');
+  assert.deepEqual(model.ocrGroups([stable,hall,partial,stableApt,hallApt]),
+    [[stable,stableApt],[hall,hallApt],[partial]]);
+  assert.deepEqual(model.ocrGroups([hallApt,partial,stableApt,hall,stable]),
+    [[hallApt,hall],[partial],[stableApt,stable]]);
+  assert.deepEqual(model.ocrGroups([stable,partial,stableApt]),[[stable,partial,stableApt]]);
+});
+
+test('saved horses and OCR candidates require confirmation across hall stages', () => {
+  const horse={...model.blank(),馬名:'同名馬',状態:'殿堂馬'};
+  assert.deepEqual(model.ocrIdentityDifferences({馬名:'同名馬',画面区分:'所有馬',情報:{}},horse),['状態']);
+  assert.deepEqual(model.ocrIdentityDifferences({馬名:'同名馬',画面区分:'殿堂馬',情報:{}},horse),[]);
+  assert.deepEqual(model.ocrIdentityDifferences({馬名:'同名馬',情報:{状態:'殿堂馬'}},
+    {...horse,状態:'種牡馬'}),['状態']);
+  assert.deepEqual(model.ocrIdentityDifferences({馬名:'同名馬',情報:{}},horse),[]);
+});
+
 test('conflicting OCR readings preserve saved values until one whole screenshot is selected', () => {
   const from = (source, prize, starts, wins, places) => ({source,info:{
     獲得賞金:prize, 毛色:'鹿毛', 出走回数:starts, 勝利数:wins,

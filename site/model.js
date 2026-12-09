@@ -11,10 +11,13 @@ function fromOCR(candidate,existing){let b=existing?clone(existing):blank();if(!
 function ocrIdentityDifferences(candidate, horse) {
  const normalized = value => String(value ?? '').normalize('NFKC').replace(/\s+/g,'');
  const source = { ...candidate.情報, 馬名:candidate.馬名 };
- return ['馬名','性別','世代数','毛色'].filter(k => {
+ const differences=['馬名','性別','世代数','毛色'].filter(k => {
   const previous=normalized(horse[k]), next=normalized(source[k]);
   return previous && next && previous!==next;
  });
+ const stage=candidate.画面区分||(source.状態==='殿堂馬'?'殿堂馬':'');
+ if(stage&&horse.状態&&(stage==='殿堂馬')!==(horse.状態==='殿堂馬'))differences.push('状態');
+ return differences;
 }
 function ocrChanges(candidate, horse) {
  const next=fromOCR(candidate,horse);
@@ -40,7 +43,16 @@ function ocrGroups(entries) {
   const repeatedImage=new Set(group.map(entry=>entry.imageIndex)).size<group.length;
   const differentIdentity=['性別','世代数','毛色'].some(key=>
    new Set(group.map(entry=>entry.info[key]).filter(Boolean)).size>1);
-  return repeatedImage||differentIdentity?group.map(entry=>[entry]):[group];
+  if(repeatedImage||differentIdentity)return group.map(entry=>[entry]);
+  if(new Set(group.map(entry=>entry.stage).filter(Boolean)).size<2)return [group];
+  const stages=new Map();
+  for(const entry of group){
+   // An undated or partial image could belong to either stage.
+   const key=entry.stage||entry;
+   if(!stages.has(key))stages.set(key,[]);
+   stages.get(key).push(entry);
+  }
+  return [...stages.values()];
  });
 }
 function combineOcrSources(sources) {
