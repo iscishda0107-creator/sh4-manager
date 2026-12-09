@@ -3,7 +3,8 @@
   "private": true,
   "scripts": {
     "build": "node build-ocr.mjs",
-    "test": "node --test test/*.test.cjs"
+    "test": "node --test test/*.test.cjs",
+    "check:ocr": "node scripts/check-ocr.mjs"
   },
   "dependencies": {
     "@paddleocr/paddleocr-js": "0.4.2",
