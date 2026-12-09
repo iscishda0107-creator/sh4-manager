@@ -4,7 +4,7 @@ const E=(tag,text,cls)=>{let e=document.createElement(tag);if(text!==undefined)e
 function load(){
  try{
   const raw=localStorage.getItem(key());
-  horses=raw?M.checkBackup(JSON.parse(raw)):[];
+  horses=raw===null?[]:M.checkBackup(JSON.parse(raw));
   loadedRaw=raw;
   storageOK=true;
  }catch(e){
@@ -177,5 +177,40 @@ function tree(id){
  viewport.scrollLeft=state.left;
  viewport.scrollTop=state.top;
 }
-function backup(){root.replaceChildren();let p=panel();p.append(E('h2','バックアップ'),note('現在の利用者の馬データのみ。スマホ変更・ブラウザデータ消去前に保存してください。'),B('JSONを書き出す',()=>{let url=URL.createObjectURL(new Blob([JSON.stringify({schema:1,horses},null,2)],{type:'application/json'}));let a=E('a');a.href=url;a.download='SH4_'+profile+'_backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}),note('復元は現在の利用者の全データを置き換えます。'));let inp=E('input');inp.type='file';inp.accept='.json,application/json';inp.onchange=async()=>{const file=inp.files[0], targetProfile=profile;if(!file)return;try{let next=M.checkBackup(JSON.parse(await file.text()));if(profile!==targetProfile||!inp.isConnected)return;if(confirm(`${next.length}頭で現在の${horses.length}頭を置き換えますか？`)){persist(next);say('復元しました');home();}}catch(e){say('復元失敗：'+e.message,true);}};p.append(inp,B('戻る',home));root.append(p);}
+function backup(){
+ root.replaceChildren();
+ const p=panel();
+ p.append(E('h2','バックアップ'),note('現在の利用者の最新の保存内容を書き出します。'),
+  B('JSONを書き出す',()=>{
+   try{
+    const raw=localStorage.getItem(key());
+    const records=raw===null?[]:M.checkBackup(JSON.parse(raw));
+    const url=URL.createObjectURL(new Blob([JSON.stringify({schema:1,horses:records},null,2)],{type:'application/json'}));
+    const a=E('a');
+    a.href=url;
+    a.download='SH4_'+profile+'_backup.json';
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),2000);
+   }catch(e){say('書き出し失敗：'+e.message,true);}
+  }),note('復元は現在の利用者の全データを置き換えます。'));
+ const inp=E('input');
+ inp.type='file';
+ inp.accept='.json,application/json';
+ inp.onchange=async()=>{
+  const file=inp.files[0], targetProfile=profile;
+  if(!file)return;
+  try{
+   const next=M.checkBackup(JSON.parse(await file.text()));
+   if(profile!==targetProfile||!inp.isConnected||inp.files[0]!==file)return;
+   if(confirm(`${next.length}頭で現在の${horses.length}頭を置き換えますか？`)){
+    persist(next);
+    say('復元しました');
+    home();
+   }
+  }catch(e){say('復元失敗：'+e.message,true);}
+  finally{if(inp.files[0]===file)inp.value='';}
+ };
+ p.append(inp,B('戻る',home));
+ root.append(p);
+}
 $('home').onclick=home;$('profile').onchange=e=>{if(pending.length&&!confirm('認識候補は現在の利用者に保持されます。利用者を変更しますか？')){e.target.value=profile;return;}profile=e.target.value;try{sessionStorage.setItem('sh4-profile-v1',profile);}catch{}query='';load();takePending();home();};try{if(sessionStorage.getItem('sh4-profile-v1')==='sister')profile='sister';}catch{}$('profile').value=profile;load();takePending();home();if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
