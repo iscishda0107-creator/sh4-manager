@@ -51,6 +51,32 @@ function pickTitleTab(candidates, measureGrid, findBoxes) {
     grid.total === 64 && grid.matched === 63 && !grid.ambiguousColor && findBoxes(tab.y));
   return near.length === 1 ? { ...near[0].tab, ambiguous: false, evidence: 'titleGridNear' } : null;
 }
+function titleTile(pixel, x, y, expected) {
+  function count(rows) {
+    const hits = { yellow:0, gray:0, warm:0 };
+    for (const offset of rows) {
+      for (let xx=x+12; xx<x+140; xx+=8) {
+        const [r,g,b]=pixel(Math.round(xx),y+offset);
+        if(r>190&&g>115&&g<222&&b<145&&r>g+24&&g>b+28)hits.yellow++;
+        else if(r>=57&&r<=115&&Math.max(r,g,b)-Math.min(r,g,b)<18)hits.gray++;
+        else if(r>110&&r-g>20&&g-b>15)hits.warm++;
+      }
+    }
+    return hits;
+  }
+  const center=count([-10,-5,0,5,10]),upper=count([-20,-16]),lower=count([16,20]);
+  const yellow=upper.yellow+lower.yellow,gray=upper.gray+lower.gray,warm=upper.warm+lower.warm;
+  const active=expected&&yellow>=46&&warm<=3;
+  // JPEG mixing around dark glyphs can add orange pixels to a yellow button.
+  // Permit that only if the center and both separate background bands agree on yellow.
+  const yellowBackground=active&&center.yellow>=52&&upper.yellow>=23&&lower.yellow>=23;
+  return {
+    present:center.gray+center.yellow>=52,
+    active,
+    certain:active||(yellow<=3&&warm<=3&&(!expected||gray>=46)),
+    ambiguous:center.warm>=20&&!yellowBackground,
+  };
+}
 // The list button has a light border on all four sides, a dark interior,
 // and a light arrow near the right edge. Only accept it after a blank gap.
 function titleNavigationAfter(c, pixel, start) {
@@ -105,5 +131,5 @@ function directTitleLabels(grid, labels) {
       !labels.every(label => grid.activeTitles.includes(label))) return null;
   return labels;
 }
-root.SH4Layout={tabCandidates,tabLayout,pickTab,ruleLines,gridLines,listRows,yellowTitleBoxes,pickTitleTab,titleNavigationAfter,directTitleLabels};if(typeof module!=='undefined')module.exports=root.SH4Layout;
+root.SH4Layout={tabCandidates,tabLayout,pickTab,ruleLines,gridLines,listRows,yellowTitleBoxes,pickTitleTab,titleTile,titleNavigationAfter,directTitleLabels};if(typeof module!=='undefined')module.exports=root.SH4Layout;
 })(typeof globalThis!=='undefined'?globalThis:this);

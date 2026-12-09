@@ -86,6 +86,27 @@ test('a nearly complete title grid skips heading OCR only with matching title bo
   assert.equal(pickTitleTab([tab], () => ({ ...grid, matched: 64, verified: true })).evidence, 'titleGrid');
 });
 
+test('yellow title tiles tolerate orange glyph edges only with matching background bands', () => {
+  const {titleTile}=require('../site/layout.js');
+  const yellow=[245,173,70],orange=[170,109,65],gray=[74,74,74];
+  const JPEG=(x,y)=>Math.abs(y-100)<=10&&x<52?orange:yellow;
+  assert.deepEqual(titleTile(JPEG,0,100,true),{
+    present:true,active:true,certain:true,ambiguous:false,
+  });
+  const oneBand=(x,y)=>y>=116?gray:JPEG(x,y);
+  assert.deepEqual(titleTile(oneBand,0,100,true),{
+    present:true,active:false,certain:false,ambiguous:true,
+  });
+  const orangeMiddle=(x,y)=>Math.abs(y-100)<=10&&x<70?orange:yellow;
+  assert.equal(titleTile(orangeMiddle,0,100,true).ambiguous,true);
+  assert.deepEqual(titleTile(JPEG,0,100,false),{
+    present:true,active:false,certain:false,ambiguous:true,
+  });
+  assert.deepEqual(titleTile(()=>gray,0,100,true),{
+    present:true,active:false,certain:true,ambiguous:false,
+  });
+});
+
 test('title footer OCR is skipped only for a complete nearby button after a blank gap', () => {
   const { titleNavigationAfter } = require('../site/layout.js');
   const start = 1780;
