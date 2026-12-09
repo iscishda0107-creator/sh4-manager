@@ -1,9 +1,9 @@
 'use strict';
-const $=x=>document.getElementById(x),M=SH4,root=$('screen'),msg=$('message');let profile='me',horses=[],tab='現役馬',query='',sort='updated',pending=[],current=null;let storageOK=true,loadedRaw=null;const treeViews=new Map();
-const E=(tag,text,cls)=>{let e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};const B=(text,fn,cls)=>{let b=E('button',text,cls);b.type='button';b.onclick=fn;return b;};const panel=()=>E('section',undefined,'panel');const note=t=>E('p',t,'muted');const say=(s,err=false)=>{msg.textContent=s;msg.className=err?'warn':'';};const key=(who=profile)=>`sh4-manager-v1:${who}`;
+const $=x=>document.getElementById(x),M=SH4,root=$('screen'),msg=$('message');let horses=[],tab='現役馬',query='',sort='updated',pending=[],current=null;let storageOK=true,loadedRaw=null,migration=null;const treeViews=new Map();
+const E=(tag,text,cls)=>{let e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};const B=(text,fn,cls)=>{let b=E('button',text,cls);b.type='button';b.onclick=fn;return b;};const panel=()=>E('section',undefined,'panel');const note=t=>E('p',t,'muted');const say=(s,err=false)=>{msg.textContent=s;msg.className=err?'warn':'';};const keys=M.storageKeys;
 function load(){
  try{
-  const raw=localStorage.getItem(key());
+  const raw=localStorage.getItem(keys.horses);
   horses=raw===null?[]:M.checkBackup(JSON.parse(raw));
   loadedRaw=raw;
   storageOK=true;
@@ -14,19 +14,19 @@ function load(){
 function persist(next){
  if(!storageOK)throw Error('保存データを読み込めないため上書き禁止');
  M.checkBackup({schema:1,horses:next});
- if(localStorage.getItem(key())!==loadedRaw){
+ if(localStorage.getItem(keys.horses)!==loadedRaw){
   throw Error('別の画面で保存データが更新されました。入力内容を控え、ページを再読み込みしてからやり直してください。');
  }
  const raw=JSON.stringify({schema:1,horses:next});
- localStorage.setItem(key(),raw);
+ localStorage.setItem(keys.horses,raw);
  loadedRaw=raw;
  horses=next;
 }
-function takePending(){try{pending=JSON.parse(sessionStorage.getItem('sh4-import-draft-v1:'+profile)||'[]');if(!Array.isArray(pending))pending=[];}catch{pending=[];}}
-function savePending(){try{sessionStorage.setItem('sh4-import-draft-v1:'+profile,JSON.stringify(pending));}catch{say('認識候補の一時保存に失敗しました',true);}}
+function takePending(){try{pending=JSON.parse(sessionStorage.getItem(keys.draft)||'[]');if(!Array.isArray(pending))pending=[];}catch{pending=[];}}
+function savePending(){try{sessionStorage.setItem(keys.draft,JSON.stringify(pending));}catch{say('認識候補の一時保存に失敗しました',true);}}
 function field(label,value,options,change,wide=false,multi=false){let l=E('label',label,wide?'wide':undefined),i=E(options?'select':multi?'textarea':'input');if(options){for(const o of options){let a=E('option',typeof o==='string'?o||'未指定':o.label);a.value=typeof o==='string'?o:o.value;i.append(a);}if(value&&!Array.from(i.options).some(o=>o.value===value)){let a=E('option',value+'（要確認）');a.value=value;i.append(a);}}i.value=value??'';i.oninput=()=>change(i.value);l.append(i);return l;}
 function nameOf(id){return horses.find(h=>h.id===id)?.馬名||'未登録';}
-function home(){current=null;root.replaceChildren();let actions=E('div',undefined,'row'),link=E('a','＋ スクショ取り込み','action primary');link.href='import.html';actions.append(link,B('＋ 手入力で登録',()=>edit(M.blank())),B('バックアップ',backup));root.append(actions);const reminder=backupReminder();if(reminder)root.append(note(reminder));if(pending.length){let p=panel();p.append(E('h2',`認識候補 ${pending.length}件`),note('候補を選んで内容を確認し、個別に登録します。自動保存・自動統合はしません。'));pending.forEach((c,i)=>p.append(B((c.馬名||'馬名未認識')+`（${c.要確認?.length||0}件 要確認）`,()=>review(i))));p.append(E('hr'),B('候補を破棄',()=>{if(confirm('未登録の候補をすべて破棄しますか？')){pending=[];savePending();home();}}));root.append(p);}let tabs=E('div',undefined,'tabs');for(const t of ['現役馬','殿堂馬','全所有馬']){let b=B(t,()=>{tab=t;home();});b.setAttribute('aria-pressed',String(tab===t));tabs.append(b);}root.append(tabs);let f=E('div',undefined,'fields'),search=field('馬名検索',query,null,v=>{query=v;list();}),s=field('並び順',sort,[{value:'updated',label:'更新順'},{value:'name',label:'馬名'},{value:'generation',label:'世代（降順）'},{value:'prize',label:'賞金（降順）'}],v=>{sort=v;list();});f.append(search,s);root.append(f,E('div',undefined,'horse-list'));root.lastChild.id='list';list();}
+function home(){if(migration){showMigration();return;}current=null;root.replaceChildren();let actions=E('div',undefined,'row'),link=E('a','＋ スクショ取り込み','action primary');link.href='import.html';actions.append(link,B('＋ 手入力で登録',()=>edit(M.blank())),B('バックアップ',backup));root.append(actions);const reminder=backupReminder();if(reminder)root.append(note(reminder));if(pending.length){let p=panel();p.append(E('h2',`認識候補 ${pending.length}件`),note('候補を選んで内容を確認し、個別に登録します。自動保存・自動統合はしません。'));pending.forEach((c,i)=>p.append(B((c.馬名||'馬名未認識')+`（${c.要確認?.length||0}件 要確認）`,()=>review(i))));p.append(E('hr'),B('候補を破棄',()=>{if(confirm('未登録の候補をすべて破棄しますか？')){pending=[];savePending();home();}}));root.append(p);}let tabs=E('div',undefined,'tabs');for(const t of ['現役馬','殿堂馬','全所有馬']){let b=B(t,()=>{tab=t;home();});b.setAttribute('aria-pressed',String(tab===t));tabs.append(b);}root.append(tabs);let f=E('div',undefined,'fields'),search=field('馬名検索',query,null,v=>{query=v;list();}),s=field('並び順',sort,[{value:'updated',label:'更新順'},{value:'name',label:'馬名'},{value:'generation',label:'世代（降順）'},{value:'prize',label:'賞金（降順）'}],v=>{sort=v;list();});f.append(search,s);root.append(f,E('div',undefined,'horse-list'));root.lastChild.id='list';list();}
 function list(){let el=$('list');if(!el)return;let a=horses.filter(h=>(tab==='全所有馬'||(tab==='殿堂馬'?h.状態==='殿堂馬':h.状態!=='殿堂馬'))&&h.馬名.includes(query));a.sort((x,y)=>sort==='name'?x.馬名.localeCompare(y.馬名,'ja'):sort==='generation'?(+y.世代数||0)-(+x.世代数||0):sort==='prize'?(+y.獲得賞金||0)-(+x.獲得賞金||0):String(y.updatedAt).localeCompare(String(x.updatedAt)));el.replaceChildren(note(`${a.length}頭 / 全${horses.length}頭`));if(!a.length)el.append(note('登録馬がありません。スクショ取り込みまたは手入力で登録してください。'));for(const h of a){let b=B('',()=>detail(h.id),'horse'),row=E('div',undefined,'row');row.append(E('strong',h.馬名),E('span',h.状態,'pill'));b.append(row,E('div',`${h.性別||'性別未登録'} ｜ ${h.世代数?h.世代数+'代':'世代未登録'} ｜ ${h.強さコメント||'強さ未登録'}`,'muted'),E('div',h.獲得賞金?Number(h.獲得賞金).toLocaleString('ja-JP')+' 枚':'賞金未登録'));if(h.戴冠情報)b.append(note(h.戴冠情報.replace(/\n/g,' / ')));el.append(b);}}
 function review(i){
  const c=pending[i];
@@ -240,9 +240,8 @@ function tree(id){
  const h=byId.get(id);
  if(!h)return;
  const {ancestors,descendants}=M.pedigree(horses,id);
- const viewKey=profile+':'+id;
- const state=treeViews.get(viewKey)??{size:100,up:2,down:1,mode:'all',scroll:{}};
- treeViews.set(viewKey,state);
+ const state=treeViews.get(id)??{size:100,up:2,down:1,mode:'all',scroll:{}};
+ treeViews.set(id,state);
  root.replaceChildren();
  const p=panel(), controls=E('div',undefined,'row'), modes=E('div',undefined,'tabs');
  modes.setAttribute('role','group');
@@ -352,96 +351,191 @@ function tree(id){
  root.append(p);
  restorePosition();
 }
-const backupRecordKey=who=>`sh4-last-backup-v1:${who}`;
-const backupInterval=30*24*60*60*1000;
-function lastBackup(who){
+function inheritLegacy(source){
+ M.copyLegacyRecords(localStorage,source);
+ // Drafts and timestamps are optional. Keep the copied horse data if they cannot be recorded.
  try{
-  const raw=localStorage.getItem(backupRecordKey(who));
-  const time=raw===null?NaN:Date.parse(raw);
+  const date=localStorage.getItem(keys.backupDate+':'+source.id);
+  if(Number.isFinite(Date.parse(date))&&localStorage.getItem(keys.backupDate)===null)localStorage.setItem(keys.backupDate,date);
+ }catch{}
+ try{
+  const draft=sessionStorage.getItem(keys.draft+':'+source.id);
+  if(Array.isArray(JSON.parse(draft))&&sessionStorage.getItem(keys.draft)===null)sessionStorage.setItem(keys.draft,draft);
+ }catch{}
+ load();
+}
+function showMigration(){
+ root.replaceChildren();
+ const p=panel();
+ p.append(E('h2','旧版データの引き継ぎ'),note('このブラウザで使うデータを選んでください。元のデータは残ります。'));
+ for(const source of migration){
+  if(source.count===null){
+   p.append(note(`旧「${source.label}」は内容を読み込めませんでした。`));
+   continue;
+  }
+  const row=E('div',undefined,'row migration-option');
+  row.append(B(`旧「${source.label}」を使う（${source.count}頭）`,()=>{
+   try{
+    inheritLegacy(source);
+    migration=null;
+    takePending();
+    say('旧版データを引き継ぎました');
+    home();
+   }catch(e){say('引き継ぎ失敗：'+e.message,true);}
+  },'primary'));
+  p.append(row);
+ }
+ if(migration.every(source=>source.count===null)){
+  p.append(B('新しいデータで始める',()=>{
+   if(!confirm('旧版のデータを残したまま、空のデータで始めますか？'))return;
+   try{persist([]);migration=null;home();}
+   catch(e){say('保存失敗：'+e.message,true);}
+  }));
+ }
+ p.append(B('バックアップを開く',backup));
+ root.append(p);
+}
+function start(){
+ load();
+ if(storageOK&&loadedRaw===null){
+  try{
+   const records=M.legacyRecords(localStorage);
+   const selection=M.legacySelection(records);
+   if(selection.needsChoice)migration=records;
+   else if(selection.source){
+    migration=records;
+    inheritLegacy(selection.source);
+    migration=null;
+   }
+  }catch(e){say('引き継ぎ失敗：'+e.message,true);}
+ }
+ takePending();
+ home();
+}
+const backupInterval=30*24*60*60*1000;
+function lastBackup(){
+ try{
+  const time=Date.parse(localStorage.getItem(keys.backupDate));
   return Number.isFinite(time)?new Date(time):null;
  }catch{return null;}
 }
 function backupReminder(){
  if(!horses.length)return '';
- const date=lastBackup(profile);
+ const date=lastBackup();
  if(!date)return 'この端末にバックアップの書き出し記録がありません。';
  return Date.now()-date.getTime()>=backupInterval?'前回の書き出しから30日以上たっています。':'';
 }
-function backupFile(who){
- const raw=localStorage.getItem(key(who));
+function backupFile(raw,name='SH4_backup'){
  const records=raw===null?[]:M.checkBackup(JSON.parse(raw));
  const stamp=new Date().toISOString().slice(0,19).replace(/:/g,'-')+'Z';
  return new File([JSON.stringify({schema:1,horses:records},null,2)],
-  `SH4_${who}_backup_${stamp}.json`,{type:'application/json'});
+  `${name}_${stamp}.json`,{type:'application/json'});
+}
+function downloadBackup(file){
+ const url=URL.createObjectURL(file), a=E('a');
+ a.href=url;
+ a.download=file.name;
+ a.hidden=true;
+ document.body.append(a);
+ a.click();
+ a.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
 function canShareBackup(file){
  try{return typeof navigator.share==='function'&&navigator.canShare?.({files:[file]})===true;}
  catch{return false;}
 }
+function legacyExports(){
+ let records;
+ try{records=M.legacyRecords(localStorage);}
+ catch{return null;}
+ if(!records.length)return null;
+ const archives=E('details',undefined,'edit-section');
+ archives.append(E('summary','旧版データを書き出す'),
+  note('旧版に残っている内容を保存できます。'));
+ for(const source of records){
+  if(source.count===null){
+   archives.append(note(`旧「${source.label}」は内容を読み込めませんでした。`));
+   continue;
+  }
+  archives.append(B(`旧「${source.label}」のJSON（${source.count}頭）`,()=>{
+   try{
+    const raw=localStorage.getItem(source.key);
+    if(raw===null)throw Error('保存データが見つかりません。');
+    downloadBackup(backupFile(raw,`SH4_legacy_${source.id}_backup`));
+    say('旧版JSONのダウンロードを開始しました。');
+   }catch(e){say('書き出し失敗：'+e.message,true);}
+  }));
+ }
+ return archives;
+}
 function backup(){
  root.replaceChildren();
- const p=panel(), who=profile, label=who==='sister'?'妹':'自分', recent=note('');
+ const p=panel(), recent=note('');
+ p.append(E('h2','バックアップ'));
  function showDate(){
-  const date=lastBackup(who);
+  const date=lastBackup();
   recent.textContent=date?`最終バックアップ書き出し ${date.toLocaleString('ja-JP')}`:
    'この端末にバックアップの書き出し記録がありません。';
  }
  function finish(message){
   let recorded=true;
-  try{localStorage.setItem(backupRecordKey(who),new Date().toISOString());}
+  try{localStorage.setItem(keys.backupDate,new Date().toISOString());}
   catch{recorded=false;}
   if(p.isConnected){
    showDate();
    say(message+(recorded?'':' 書き出し日時は記録できませんでした。'),!recorded);
   }
  }
- const actions=E('div',undefined,'row');
- if(canShareBackup(new File(['{}'],'SH4_backup.json',{type:'application/json'}))){
-  actions.append(B('ファイルを共有・保存',async()=>{
+ if(!migration){
+  const actions=E('div',undefined,'row');
+  if(canShareBackup(new File(['{}'],'SH4_backup.json',{type:'application/json'}))){
+   actions.append(B('ファイルを共有・保存',async()=>{
+    try{
+     const file=backupFile(localStorage.getItem(keys.horses));
+     if(!canShareBackup(file))throw Error('JSONを書き出すボタンをお使いください。');
+     await navigator.share({files:[file]});
+     finish('共有操作を行いました。保存先でファイルを確認してください。');
+    }catch(e){if(e.name!=='AbortError'&&p.isConnected)say('共有失敗：'+e.message,true);}
+   },'primary'));
+  }
+  actions.append(B('JSONを書き出す',()=>{
    try{
-    const file=backupFile(who);
-    if(!canShareBackup(file))throw Error('JSONを書き出すボタンをお使いください。');
-    await navigator.share({files:[file]});
-    finish('共有操作を行いました。保存先でファイルを確認してください。');
-   }catch(e){if(e.name!=='AbortError'&&p.isConnected)say('共有失敗：'+e.message,true);}
-  },'primary'));
+    downloadBackup(backupFile(localStorage.getItem(keys.horses)));
+    finish('ダウンロードを開始しました。保存先でファイルを確認してください。');
+   }catch(e){say('書き出し失敗：'+e.message,true);}
+  }));
+  showDate();
+  p.append(note('全所有馬と血統を書き出します。'),recent,actions,
+   note('iCloud DriveやGoogleドライブなどに保管する場合は、共有メニューかファイルアプリで保存先を選んでください。'));
  }
- actions.append(B('JSONを書き出す',()=>{
-  try{
-   const file=backupFile(who), url=URL.createObjectURL(file), a=E('a');
-   a.href=url;
-   a.download=file.name;
-   a.hidden=true;
-   document.body.append(a);
-   a.click();
-   a.remove();
-   setTimeout(()=>URL.revokeObjectURL(url),2000);
-   finish('ダウンロードを開始しました。保存先でファイルを確認してください。');
-  }catch(e){say('書き出し失敗：'+e.message,true);}
- }));
- showDate();
- p.append(E('h2','バックアップ'),note(`「${label}」の全所有馬と血統を書き出します。`),recent,actions,
-  note('保存先は共有メニューで選びます。iPhoneは「ファイルに保存」からiCloud Driveを選べます。Googleドライブなどは、書き出したファイルを移動して保存することもできます。'),
-  E('h3','復元'),note(`機種変更先では、利用者を選んでJSONを開いてください。復元は「${label}」の全データを置き換えます。`));
+ p.append(E('h3','復元'),note('保存したJSONを開いてください。復元すると、このブラウザの全馬データが置き換わります。'));
  const inp=E('input');
  inp.type='file';
  inp.accept='.json,application/json';
  inp.setAttribute('aria-label','復元するバックアップJSON');
  inp.onchange=async()=>{
-  const file=inp.files[0], targetProfile=profile;
+  const file=inp.files[0];
   if(!file)return;
   try{
    const next=M.checkBackup(JSON.parse(await file.text()));
-   if(profile!==targetProfile||!inp.isConnected||inp.files[0]!==file)return;
-   if(confirm(`「${label}」の現在の${horses.length}頭を、バックアップの${next.length}頭で置き換えますか？`)){
+   if(!inp.isConnected||inp.files[0]!==file)return;
+   if(confirm(`現在の${horses.length}頭を、バックアップの${next.length}頭で置き換えますか？`)){
     persist(next);
+    migration=null;
+    treeViews.clear();
     say('復元しました');
     home();
    }
   }catch(e){say('復元失敗：'+e.message,true);}
   finally{if(inp.files[0]===file)inp.value='';}
  };
- p.append(inp,B('戻る',home));
+ p.append(inp);
+ const archives=legacyExports();
+ if(archives)p.append(archives);
+ p.append(B('戻る',home));
  root.append(p);
 }
-$('home').onclick=home;$('profile').onchange=e=>{if(pending.length&&!confirm('認識候補は現在の利用者に保持されます。利用者を変更しますか？')){e.target.value=profile;return;}profile=e.target.value;try{sessionStorage.setItem('sh4-profile-v1',profile);}catch{}query='';load();takePending();home();};try{if(sessionStorage.getItem('sh4-profile-v1')==='sister')profile='sister';}catch{}$('profile').value=profile;load();takePending();home();if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+$('home').onclick=home;
+start();
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
