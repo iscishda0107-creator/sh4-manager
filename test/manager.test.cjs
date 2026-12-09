@@ -69,6 +69,24 @@ test('yellow title detection accepts taller rows and rejects long yellow bands',
   ]);
 });
 
+test('row scans keep the original border and title thresholds', () => {
+  const {listRows, ruleLines, yellowTitleBoxes}=require('../site/layout.js');
+  const dark=[60,60,60], pale=[220,220,220], blue=[45,88,135], yellow=[245,173,70];
+  const card=(borderCount)=>(x,y)=>{
+    if((y===50||y===190)&&x>=40&&x<40+borderCount*5)return pale;
+    if(y>=73&&y<99&&x>=52&&x<=64)return blue;
+    return dark;
+  };
+  assert.deepEqual(listRows({height:220},card(108),null),[{y:50,h:140}]);
+  assert.deepEqual(listRows({height:220},card(107),null),[]);
+  assert.deepEqual(listRows({height:220},()=>{throw Error('unnecessary card scan');},{type:'titles',idx:1}),[]);
+  assert.deepEqual(listRows({height:220},card(108),{type:'hallApt',idx:0,y:20}),[{y:50,h:140}]);
+  const rules=(x,y)=>y<2&&x>=38&&x<38+(y===0?67:68)*6?pale:dark;
+  assert.deepEqual(ruleLines({height:4},rules),[1]);
+  const tiles=(x,y)=>x>=41&&x<41+(y<30?64:65)&&y<65?yellow:dark;
+  assert.deepEqual(yellowTitleBoxes({height:80},tiles),[{x1:33,x2:184,y1:30,y2:64}]);
+});
+
 test('a nearly complete title grid skips heading OCR only with matching title boxes', () => {
   const { pickTitleTab } = require('../site/layout.js');
   const tab = { y: 350, type: 'titles', hall: false };

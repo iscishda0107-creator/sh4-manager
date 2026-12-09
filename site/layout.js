@@ -10,23 +10,54 @@ return out.sort((a,b)=>a.y-b.y);}
 function pickTab(candidates){let a=[...candidates];if(!a.length)return null; // Strongest tab strip; later red tabs may belong to traits.
 a.sort((a,b)=>b.score-a.score);let best=a[0];return {...best,ambiguous:a.some((x,i)=>i>0&&x.type!==best.type&&best.score-x.score<4)};}
 function tabLayout(c,p){return pickTab(tabCandidates(c,p));}
-function ruleLines(c,p,threshold=105){const hits=[];for(let y=0;y<c.height;y++){let n=0;for(let x=38;x<653;x+=6){let [r,g,b]=p(x,y);if(Math.min(r,g,b)>threshold&&Math.max(r,g,b)-Math.min(r,g,b)<38)n++;}hits.push(n>67);}return ranges(hits).map(([a,b])=>Math.round((a+b)/2));}
+function ruleLines(c,p,threshold=105){
+  const hits=[];
+  const rule=(r,g,b)=>Math.min(r,g,b)>threshold&&Math.max(r,g,b)-Math.min(r,g,b)<38;
+  for(let y=0;y<c.height;y++)hits.push(rowHasPixels(p,y,38,653,6,68,rule));
+  return ranges(hits).map(([a,b])=>Math.round((a+b)/2));
+}
 function gridLines(c,p,y,count,threshold=105){const lines=ruleLines(c,p,threshold);let best=null,offset=count===17?421:159,anchor=y-offset;let candidates=lines.filter(v=>v>anchor+offset*.68&&v<anchor+offset*1.42);let steps=[61.8];for(let i=0;i<lines.length-1;i++){let d=lines[i+1]-lines[i];if(d>=42&&d<=87)steps.push(d);}
 for(let step of new Set(steps)){let expected=anchor+offset*step/61.8;let starts=candidates.filter(v=>Math.abs(v-expected)<step*.58);if(count===17)for(let v of candidates.filter(v=>Math.abs(v-step-expected)<step*.58))starts.push(v-step);for(let a of starts){let found=[];for(let i=0;i<count;i++){let target=a+i*step, near=lines.filter(v=>Math.abs(v-target)<Math.max(8,step*.14)).sort((u,v)=>Math.abs(u-target)-Math.abs(v-target))[0];found.push(near??null);}let num=found.filter(v=>v!==null).length, interior=found.slice(1,-1).every(v=>v!==null);if(num!==count&&!(count===17&&num>=15&&interior))continue;let score=num*100-Math.abs(a-expected)*3-Math.abs(step-61.8)*.35-found.reduce((s,v,i)=>s+(v===null?0:Math.abs(v-a-i*step)*.5),0);if(!best||score>best.score)best={found,score,step};}}
 if(!best)return threshold>70?gridLines(c,p,y,count,threshold===105?90:threshold===90?80:70):null;let a=best.found;if(a[0]===null)a[0]=Math.round(a[1]-best.step);if(a.at(-1)===null)a[a.length-1]=Math.round(a.at(-2)+best.step);if(a[0]<0||a.at(-1)>=c.height||a.some((v,i)=>i&&v<=a[i-1]))return null;return a;}
-function listRows(c,p,knownTab){let hits=[];for(let y=0;y<c.height;y++){let n=0;for(let x=40;x<650;x+=5){let [r,g,b]=p(x,y);if(r>130&&g>130&&b>130&&Math.max(r,g,b)-Math.min(r,g,b)<38)n++;}hits.push(n>107);}let lines=ranges(hits).map(([a,b])=>Math.round((a+b)/2)),out=[];for(let i=0;i<lines.length-1;i++){let a=lines[i],b=lines[i+1],h=b-a;if(h<115||h>175)continue;let blue=0,pink=0;for(let yy=a+Math.round(h*.17);yy<a+Math.round(h*.35);yy+=2)for(let x=52;x<65;x+=2){let [r,g,b]=p(x,yy);if(b>r+15&&g>r+5)blue++;if(r>g+15&&b>g+10)pink++;}if(blue+pink>12)out.push({y:a,h});}let tab=knownTab===undefined?tabLayout(c,p):knownTab;if(tab){if(tab.type!=='hallApt'||tab.idx!==0)return [];out=out.filter(a=>a.y>tab.y);if(out.length&&out[0].y-tab.y>135)return [];}return out;}
+function rowHasPixels(pixel,y,start,end,step,needed,accept){
+  let missesAllowed=Math.ceil((end-start)/step)-needed;
+  // Once either limit is reached, the remaining pixels cannot change the result.
+  for(let x=start;x<end;x+=step){
+    const [r,g,b]=pixel(x,y);
+    if(accept(r,g,b)){
+      if(--needed===0)return true;
+    }else if(--missesAllowed<0)return false;
+  }
+  return false;
+}
+const cardBorder=(r,g,b)=>r>130&&g>130&&b>130&&Math.max(r,g,b)-Math.min(r,g,b)<38;
+const yellowTitle=(r,g,b)=>r>190&&g>115&&g<222&&b<145&&r>g+24&&g>b+28;
+function listRows(c,p,knownTab){
+  const tab=knownTab===undefined?tabLayout(c,p):knownTab;
+  if(tab&&(tab.type!=='hallApt'||tab.idx!==0))return [];
+  const hits=[];
+  for(let y=0;y<c.height;y++)hits.push(rowHasPixels(p,y,40,650,5,108,cardBorder));
+  const lines=ranges(hits).map(([a,b])=>Math.round((a+b)/2)),out=[];
+  for(let i=0;i<lines.length-1;i++){
+    const a=lines[i],b=lines[i+1],h=b-a;
+    if(h<115||h>175)continue;
+    let blue=0,pink=0;
+    for(let yy=a+Math.round(h*.17);yy<a+Math.round(h*.35);yy+=2)for(let x=52;x<65;x+=2){
+      const [r,g,b]=p(x,yy);
+      if(b>r+15&&g>r+5)blue++;
+      if(r>g+15&&b>g+10)pink++;
+    }
+    if(blue+pink>12)out.push({y:a,h});
+  }
+  if(!tab)return out;
+  const belowTab=out.filter(a=>a.y>tab.y);
+  return belowTab.length&&belowTab[0].y-tab.y>135?[]:belowTab;
+}
 function yellowTitleBoxes(c, pixel) {
   const boxes = [];
   for (const [x1, x2] of [[33,184],[190,342],[348,499],[506,657]]) {
     const hits = [];
-    for (let y = 0; y < c.height; y++) {
-      let yellow = 0;
-      for (let x = x1 + 8; x < x2 - 5; x++) {
-        const [r, g, b] = pixel(x, y);
-        if (r > 190 && g > 115 && g < 222 && b < 145 && r > g + 24 && g > b + 28) yellow++;
-      }
-      hits.push(yellow > 64);
-    }
+    for(let y=0;y<c.height;y++)hits.push(rowHasPixels(pixel,y,x1+8,x2-5,1,65,yellowTitle));
     const bands = [];
     for (const [start, end] of ranges(hits)) {
       const previous = bands.at(-1);
