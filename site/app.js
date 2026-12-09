@@ -266,6 +266,7 @@ function tree(id){
  viewport.tabIndex=0;
  viewport.setAttribute('aria-label','系統樹をスクロール');
  const grid=E('div',undefined,'pedigree');
+ const nodes=new Map();
  viewport.append(grid);
  function rememberPosition(){
   state.scroll[state.mode]={left:viewport.scrollLeft,top:viewport.scrollTop};
@@ -317,20 +318,80 @@ function tree(id){
    rememberPosition();
   }
  }
- function jumpToHorse(){
-  const node=grid.querySelector('.pedigree-subject');
+ function jumpToHorse(horseId){
+  const node=nodes.get(horseId);
   if(!node)return;
-  viewport.scrollLeft=0;
-  viewport.scrollTop+=node.getBoundingClientRect().top-viewport.getBoundingClientRect().top-12;
+  const target=node.getBoundingClientRect(), area=viewport.getBoundingClientRect();
+  viewport.scrollLeft+=target.left-area.left-8;
+  viewport.scrollTop+=target.top-area.top-12;
   node.focus({preventScroll:true});
   rememberPosition();
  }
  controls.append(minus,sizeLabel,plus,B('100%に戻す',()=>zoom(100-state.size)),
-  B('対象馬へ',jumpToHorse),B('詳細へ戻る',()=>{rememberPosition();detail(id);}));
- p.append(modes,controls,viewport);
+  B('対象馬へ',()=>jumpToHorse(id)),B('詳細へ戻る',()=>{rememberPosition();detail(id);}));
+ p.append(modes,controls);
+ function generationLabel(branch,depth){
+  if(branch==='ancestors')return `祖先 ${depth}世代前`;
+  if(branch==='descendants')return depth===1?'産駒':`子孫 ${depth}世代後`;
+  return '対象馬';
+ }
+ function parentsOf(horse){
+  return [['父',horse.父],['母',horse.母]].filter(([,parent])=>byId.has(parent))
+   .map(([role,parent])=>role+' '+byId.get(parent).馬名);
+ }
+ if(ancestors.length||descendants.length){
+  const find=E('details',undefined,'edit-section pedigree-find');
+  const matches=E('div',undefined,'pedigree-matches');
+  const normalize=value=>value.normalize('NFKC').trim().toLowerCase();
+  const index=[{horse:h,branch:'all',depth:0}];
+  for(const [branch,rows] of [['ancestors',ancestors],['descendants',descendants]]){
+   rows.forEach((row,i)=>row.forEach(horse=>index.push({horse,branch,depth:i+1})));
+  }
+  let limit=12;
+  function search(){
+   matches.replaceChildren();
+   const query=normalize(state.query??'');
+   if(!query)return;
+   const found=index.filter(({horse})=>normalize(horse.馬名).includes(query));
+   if(!found.length){matches.append(note('系統樹に一致する馬がありません。'));return;}
+   for(const {horse,branch,depth} of found.slice(0,limit)){
+    const button=B(`${horse.馬名}（${generationLabel(branch,depth)} ／ ${horse.状態}）`,()=>{
+     rememberPosition();
+     if(branch==='ancestors')state.up=Math.max(state.up,depth);
+     if(branch==='descendants')state.down=Math.max(state.down,depth);
+     if(branch!=='all'&&state.mode!=='all')state.mode=branch;
+     render();
+     viewport.scrollIntoView({block:'nearest'});
+     jumpToHorse(horse.id);
+    });
+    const parents=parentsOf(horse);
+    if(parents.length)button.append(E('small',parents.join(' ／ ')));
+    matches.append(button);
+   }
+   if(found.length>limit)matches.append(B(`さらに表示（残り${found.length-limit}頭）`,()=>{
+    const next=limit;
+    limit+=12;
+    search();
+    matches.children[next]?.focus();
+   }));
+  }
+  const searchField=field('系統樹内の馬名',state.query??'',null,value=>{
+   state.query=value;
+   limit=12;
+   search();
+  });
+  searchField.lastElementChild.type='search';
+  find.open=state.findOpen??false;
+  find.ontoggle=()=>{state.findOpen=find.open;};
+  find.append(E('summary','系統樹内を検索'),searchField,note('検索結果をタップすると系統樹の馬に移動します。'),matches);
+  search();
+  p.append(find);
+ }
+ p.append(viewport);
  function render(){
   for(const [mode,button] of modeButtons)button.setAttribute('aria-pressed',String(mode===state.mode));
   grid.replaceChildren();
+  nodes.clear();
   const generationRow=(label,group)=>{
    grid.append(E('h3',label));
    const row=E('div',undefined,'generation');
@@ -339,9 +400,9 @@ function tree(id){
      rememberPosition();
      detail(horse.id,()=>tree(id));
     },horse.id===id?'node pedigree-subject':'node');
+    nodes.set(horse.id,node);
     node.append(E('small',`${horse.世代数||'?'}代 ${horse.強さコメント||''}`));
-    const parentNames=[['父',horse.父],['母',horse.母]].filter(([,parent])=>byId.has(parent))
-     .map(([role,parent])=>role+' '+byId.get(parent).馬名);
+    const parentNames=parentsOf(horse);
     if(parentNames.length)node.append(E('small',parentNames.join(' ／ ')));
     row.append(node);
    }
@@ -351,11 +412,11 @@ function tree(id){
    if(state.up<ancestors.length)grid.append(B(
     `さらに祖先を表示（${ancestors.length-state.up}世代）`,()=>{state.up+=3;render();}));
    if(!ancestors.length)grid.append(note('登録済みの祖先なし'));
-   for(let i=Math.min(state.up,ancestors.length)-1;i>=0;i--)generationRow(`祖先 ${i+1}世代前`,ancestors[i]);
+   for(let i=Math.min(state.up,ancestors.length)-1;i>=0;i--)generationRow(generationLabel('ancestors',i+1),ancestors[i]);
   }
-  generationRow('対象馬',[h]);
+  generationRow(generationLabel('all',0),[h]);
   if(state.mode!=='ancestors'){
-   for(let i=0;i<Math.min(state.down,descendants.length);i++)generationRow(i===0?'産駒':`子孫 ${i+1}世代後`,descendants[i]);
+   for(let i=0;i<Math.min(state.down,descendants.length);i++)generationRow(generationLabel('descendants',i+1),descendants[i]);
    if(!descendants.length)grid.append(note('登録済みの子孫なし'));
    if(state.down<descendants.length)grid.append(B(
     `さらに子孫を表示（${descendants.length-state.down}世代）`,()=>{state.down+=3;render();}));

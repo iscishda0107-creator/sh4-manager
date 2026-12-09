@@ -1,8 +1,8 @@
-const CACHE = 'sh4-shell-v13';
+const CACHE = 'sh4-shell-v14';
 const scope = new URL(self.registration.scope);
 const index = new URL('index.html', scope);
 const shell = new Set([index.href, ...[
-  'app.js?v=11', 'model.js?v=6', 'manifest.webmanifest', 'icon.svg',
+  'app.js?v=12', 'model.js?v=6', 'manifest.webmanifest', 'icon.svg',
 ].map(path => new URL(path, scope).href)]);
 
 self.addEventListener('install', event => {
