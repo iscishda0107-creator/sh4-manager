@@ -13,6 +13,8 @@ button[hidden]{display:none}
 .original-scroll img{display:block;width:100%;height:auto}
 .original-scroll img[hidden]{display:none}
 .original-scroll[data-zoomed] img{width:200%}
+.precision-review{margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:10px;overflow-wrap:anywhere}
+.precision-review li{white-space:pre-line}
 </style></head><body><main><div class="tag">UNOFFICIAL • SH4 IMPORT v01</div><a href="index.html" style="color:var(--accent)">← 所有馬管理に戻る</a><h1>スクショ取り込み</h1><p class="muted">画像から所有馬の登録候補を抽出し、確認した候補を管理画面へ渡します。</p><section><h2>01　スクリーンショット</h2><input id="files" type="file" accept="image/*" multiple><label class="pick" for="files">＋ 画像を選択（複数可）</label><div id="queue" class="empty">画像を選んでください</div><p><small>画面種類は自動判定。必要なら画像ごとに指定できます。標準モードは大きなOCR用画像のサイズを抑え、短時間の打ち切りや同一領域の自動再試行を行いません。読み取りが不十分な場合は精密モードを選べます。画像は元のサイズ推奨。</small></p><label class="field">認識エンジン<select id="engine"><option value="medium" selected>PP-OCRv6 medium（RapidAIモデル・端末内）</option><option value="tesseract">Tesseract（補助用）</option></select></label><p class="muted"><small>認識はブラウザ内で行います。初回はモデルと実行ライブラリの取得に約185MBの通信が必要です。画像は外部OCRサービスに送信しません。</small></p><label class="field">認識モード<select id="mode"><option value="fast">標準（大きい領域の文字検出を高速化）</option><option value="precision">精密（従来画質・不足項目補完）</option></select></label><label><input id="reuse" type="checkbox"> 同じ画像の認識結果を再利用（このページ内のみ）</label><div class="actions"><button class="primary" id="retry" disabled hidden>未処理・失敗分だけ再試行</button><button class="primary" id="start" disabled>認識を開始</button><button id="stop" disabled>中止</button><button id="clear">クリア</button></div><progress id="progress" max="100" value="0"></progress><p id="status" role="status" aria-live="polite">待機中</p><p class="muted"><small>HTTPSの静的ホスティングに配置して利用します。自宅PCや課金設定は不要。モデルの取得や認識には通信・端末メモリが必要です。読み込みエラー時は結果を確認してください。</small></p></section><section><h2>02　認識結果</h2><p class="muted">空欄は未認識。結果は編集できます。馬名のない画面は対象馬名を手入力してください。馬名が完全一致する候補は統合プレビューで確認できます。同名馬・矛盾は確認してください。</p><div id="merged"></div><div id="results"><div class="empty">結果はここに表示されます</div></div><div class="actions"><button class="primary" id="transfer" disabled>確認候補を管理画面へ</button><button id="export" disabled>検証結果をJSON保存</button><button id="copy" disabled>結果をコピー</button></div></section><footer>非公式・個人用試作版。セガの公式サービスとは無関係です。OCRモデルはRapidAIのPP-OCRv6 medium。ブラウザでの実行にはPaddleOCR.jsを使用します。</footer></main>
 <dialog id="original-viewer" class="original-viewer" aria-labelledby="original-title" aria-describedby="original-filename">
  <h2 id="original-title">元画像</h2>
@@ -34,13 +36,14 @@ let queue=[], results=[], busy=false, cancelled=false, phase='', loadTimer=null,
 let engine="medium", activeEngine=null; let mode="fast", desiredWhitelist="", lastProgress=0, controller=null;
 let headerCache, modelPreparation;
 const sessionCache=new SH4Speed.Cache(32,24*1024*1024);
+const precisionReviews=new WeakMap();
 function el(tag,txt,cls){const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e;}
 function retryItems(){
  const recognized=new Set(results.filter(r=>r.entries.length).map(r=>r.url));
  return queue.filter(item=>!recognized.has(item.url));
 }
-function hasEditedResults(){
- return results.some(r=>r.ocrEntries&&JSON.stringify(r.entries)!==JSON.stringify(r.ocrEntries));
+function hasEditedResult(result){
+ return result.ocrEntries&&JSON.stringify(result.entries)!==JSON.stringify(result.ocrEntries);
 }
 function releaseUnusedImages(previous){
  const used=new Set([...queue,...results].map(item=>item.url));
@@ -54,7 +57,9 @@ function ui(){ $('mode').disabled=busy;$('engine').disabled=busy;$('reuse').disa
  start.classList.toggle('primary',!hasResults);
  retry.hidden=!hasResults||!retryItems().length;
  retry.disabled=busy||retry.hidden;
- document.querySelectorAll('#queue select,#queue button,#results input,#results textarea').forEach(e=>e.disabled=busy);
+ document.querySelectorAll('#queue select,#queue button,#results input,#results textarea,#results button').forEach(e=>e.disabled=busy);
+ const selected=new Set(queue.map(item=>item.url));
+ document.querySelectorAll('[data-precision-url]').forEach(button=>button.hidden=!selected.has(button.dataset.precisionUrl));
 }
 function renderQueue(){const q=$('queue');q.replaceChildren();q.className=queue.length?'':'empty';if(!queue.length)q.textContent='画像を選んでください';queue.forEach((f,i)=>{let d=el('div',undefined,'file'),img=el('img');img.src=f.url;img.alt='選択画像';d.append(img,el('span',f.file.name));let s=el('select');s.setAttribute('aria-label','画像の種類');for(const [k,v] of Object.entries(types)){let o=el('option',v);o.value=k;s.append(o);}s.value=f.type;s.onchange=()=>f.type=s.value;let b=el('button','×');b.setAttribute('aria-label','画像を削除');b.onclick=()=>{queue.splice(i,1);releaseUnusedImages([f]);renderQueue();};d.append(s,b);q.append(d);});ui();}
 $('files').onchange=e=>{
@@ -65,7 +70,7 @@ $('files').onchange=e=>{
  renderQueue();
 };
 $('clear').onclick=()=>{
- if(hasEditedResults()&&!confirm('選んだ画像、取り込み候補、手入力した修正を消しますか？'))return;
+ if(results.some(hasEditedResult)&&!confirm('選んだ画像、取り込み候補、手入力した修正を消しますか？'))return;
  const previous=[...queue,...results];queue=[];results=[];releaseUnusedImages(previous);renderQueue();renderResults();$('progress').value=0;$('status').textContent='待機中';
 };
 $('stop').onclick=()=>{cancelled=true;controller?.abort();$('status').textContent='中止しています';};
@@ -512,16 +517,80 @@ function stylePreview(src){
  details.append(el('summary','脚質欄の画像を拡大'),image);
  return details;
 }
-function renderResults(){const root=$('results');root.replaceChildren();renderMerged();if(!results.length){root.append(el('div','結果はここに表示されます','empty'));ui();return;}results.forEach(r=>{let a=el('article'),head=el('div',undefined,'result-head'),im=el('img');if(r.url)im.src=r.url;im.alt='元画像';let text=el('div');text.append(el('h3',types[r.type]||r.type),el('small',r.file+(r.elapsedSeconds!=null?` / ${r.elapsedSeconds}秒・OCR ${r.ocrCalls}回`:'')));if(r.url)text.append(el('br'),originalImageLink(r));head.append(im,text);a.append(head);for(const n of r.notes||[])a.append(el('p',n,'warn'));r.entries.forEach((entry,i)=>{let d=el('div',undefined,'line');d.append(el('h3',`登録候補 ${i+1}`));let fields=el('div',undefined,'fields');for(const [k,v] of Object.entries(entry)){if(k==='詳細戦績')continue;let multi=['獲得タイトル','戴冠情報','主な勝鞍','特性'].includes(k),l=el('label',k,'field'+(multi||k==='馬名'?' wide':'')),inp=el(multi?'textarea':'input');if(!multi)inp.type='text';inp.value=v??'';inp.placeholder='未認識・未登録';inp.oninput=()=>{entry[k]=inp.value;d.querySelector('.stats')?.dispatchEvent(new Event('refreshstats'));renderMerged();};l.append(inp);fields.append(l);if(k==='脚質'&&r.stylePreview)fields.append(stylePreview(r.stylePreview));}d.append(fields);for(const w of entryWarnings(r,entry).filter(x=>!entry.詳細戦績||!checkStats(entry).includes(x)))d.append(el('p',w,'warn'));if(entry.詳細戦績)d.append(statsEditor(entry));a.append(d);});let det=el('details'),s=el('summary','全文OCR・診断情報');det.append(s,el('pre',r.raw||'（なし）'));if(r.diagnostics)det.append(el('pre',JSON.stringify(r.diagnostics,null,2)));if(r.profile)det.append(el('pre',JSON.stringify(r.profile,null,2)));if(r.titleRegions?.length)det.append(el('pre',JSON.stringify(r.titleRegions,null,2)));a.append(det);root.append(a);});ui();}
+function focusPrecisionResult(result){
+ const card=$('results').children[results.indexOf(result)];
+ card?.querySelector('.precision-review h4, [data-precision-url]:not([hidden])')?.focus();
+}
+function precisionControls(result){
+ const controls=el('div');
+ const review=precisionReviews.get(result);
+ if(!review?.candidate){
+  if(review)controls.append(el('p',review.message,'warn'));
+  const button=el('button','この画像を精密モードで再認識');
+  button.dataset.precisionUrl=result.url;
+  button.onclick=async()=>{
+   const item=queue.find(item=>item.url===result.url);
+   if(!item||busy)return;
+   const pending=runRecognition([item],true,result);
+   $('status').scrollIntoView({block:'center'});
+   await pending;
+   focusPrecisionResult(result);
+  };
+  controls.append(button);
+  return controls;
+ }
+ const candidate=review.candidate;
+ controls.className='precision-review';
+ const heading=el('h4',`精密認識の候補 ${candidate.entries.length}件`);
+ heading.tabIndex=-1;
+ controls.append(heading,el('p',`${types[candidate.type]||candidate.type}。現在の候補はこの欄の下に表示しています。`,'muted'));
+ for(const note of candidate.notes)controls.append(el('p',note,'warn'));
+ candidate.entries.forEach((entry,i)=>{
+  const details=el('details');
+  const fields=el('ul');
+  details.open=candidate.entries.length===1;
+  for(const [label,value] of Object.entries(entry)){
+   if(label==='詳細戦績'){
+    for(const row of value)fields.append(el('li',`${row.グレード}　${statKeys.map(key=>`${key} ${row[key]||'未認識'}`).join(' ／ ')}`));
+   }else fields.append(el('li',`${label}　${value||'未認識'}`));
+  }
+  for(const warning of entryWarnings(candidate,entry))fields.append(el('li',warning,'warn'));
+  details.append(el('summary',`${i+1}．${entry.馬名||'馬名未認識'}`),fields);
+  controls.append(details);
+ });
+ const actions=el('div',undefined,'actions');
+ const accept=el('button','この結果に置き換える'), discard=el('button','前の候補を使う');
+ accept.onclick=()=>{
+  if(hasEditedResult(result)&&!confirm('この画像の手入力した修正を消し、精密認識の候補に置き換えますか？'))return;
+  const index=results.indexOf(result);
+  results[index]=candidate;
+  if(runStats===review.timing){
+   runStats.resultIndices=[index+1];
+   runStats.reviewOutcome='accepted';
+  }
+  renderResults();
+  focusPrecisionResult(candidate);
+ };
+ discard.onclick=()=>{
+  precisionReviews.delete(result);
+  if(runStats===review.timing)runStats.reviewOutcome='discarded';
+  renderResults();
+  focusPrecisionResult(result);
+ };
+ actions.append(accept,discard);
+ controls.append(actions);
+ return controls;
+}
+function renderResults(){const root=$('results');root.replaceChildren();renderMerged();if(!results.length){root.append(el('div','結果はここに表示されます','empty'));ui();return;}results.forEach(r=>{let a=el('article'),head=el('div',undefined,'result-head'),im=el('img');if(r.url)im.src=r.url;im.alt='元画像';let text=el('div');text.append(el('h3',types[r.type]||r.type),el('small',r.file+(r.elapsedSeconds!=null?` / ${r.elapsedSeconds}秒・OCR ${r.ocrCalls}回`:'')));if(r.url)text.append(el('br'),originalImageLink(r));head.append(im,text);a.append(head);if(r.url&&r.entries.length)a.append(precisionControls(r));for(const n of r.notes||[])a.append(el('p',n,'warn'));r.entries.forEach((entry,i)=>{let d=el('div',undefined,'line');d.append(el('h3',`登録候補 ${i+1}`));let fields=el('div',undefined,'fields');for(const [k,v] of Object.entries(entry)){if(k==='詳細戦績')continue;let multi=['獲得タイトル','戴冠情報','主な勝鞍','特性'].includes(k),l=el('label',k,'field'+(multi||k==='馬名'?' wide':'')),inp=el(multi?'textarea':'input');if(!multi)inp.type='text';inp.value=v??'';inp.placeholder='未認識・未登録';inp.oninput=()=>{entry[k]=inp.value;d.querySelector('.stats')?.dispatchEvent(new Event('refreshstats'));renderMerged();};l.append(inp);fields.append(l);if(k==='脚質'&&r.stylePreview)fields.append(stylePreview(r.stylePreview));}d.append(fields);for(const w of entryWarnings(r,entry).filter(x=>!entry.詳細戦績||!checkStats(entry).includes(x)))d.append(el('p',w,'warn'));if(entry.詳細戦績)d.append(statsEditor(entry));a.append(d);});let det=el('details'),s=el('summary','全文OCR・診断情報');det.append(s,el('pre',r.raw||'（なし）'));if(r.diagnostics)det.append(el('pre',JSON.stringify(r.diagnostics,null,2)));if(r.profile)det.append(el('pre',JSON.stringify(r.profile,null,2)));if(r.titleRegions?.length)det.append(el('pre',JSON.stringify(r.titleRegions,null,2)));a.append(det);root.append(a);});ui();}
 function imageElapsedMs(start){
  return Math.max(0,performance.now()-start-(imageProfile.stages.modelWaitMs??0));
 }
-async function runRecognition(items,retry){
+async function runRecognition(items,retry,reviewPrevious){
  if(busy||!items.length)return;
  busy=true;
  cancelled=false;
  desiredWhitelist='';
- mode=$('mode').value;
+ mode=reviewPrevious?'precision':$('mode').value;
  engine=$('engine').value;
  if(activeEngine!==engine){controller?.abort();controller=null;activeEngine=engine;}
  const previous=results;
@@ -531,9 +600,15 @@ async function runRecognition(items,retry){
  function record(result){
   result.engine=engine;
   result.mode=mode;
+  processed.push(result);
+  if(reviewPrevious){
+   const candidate=result.entries.length?result:null;
+   runStats.reviewOutcome=candidate?'available':'failed';
+   precisionReviews.set(reviewPrevious,{candidate,timing:runStats,message:'候補が得られなかったため、前の候補を保持しました。'});
+   return;
+  }
   if(!positions.has(result.url))positions.set(result.url,results.length);
   results[positions.get(result.url)]=result;
-  processed.push(result);
  }
  renderResults();
  ui();
@@ -543,6 +618,7 @@ async function runRecognition(items,retry){
  modelPreparation=null;
  runStats={initializationSeconds:0,elapsedSeconds:null,ocrCalls:0,workerReused:!!controller?.worker,
   engine,mode,retry,requestedImages:items.length,workerRestarts:0,timeouts:0,cacheHits:0,failedImages:0};
+ if(reviewPrevious)runStats.reviewedResultIndex=positions.get(reviewPrevious.url)+1;
  let completed=false;
  try{
   if(!controller||controller.aborted)controller=newController();
@@ -602,6 +678,10 @@ async function runRecognition(items,retry){
   $('status').textContent=`完了：${processed.length}枚・${((performance.now()-start)/1000).toFixed(2)}秒（OCR ${ocrCalls}回 / 時間制限 ${runStats.timeouts}回 / 再利用 ${runStats.cacheHits}枚${failure}）`;
  }catch(e){
   $('status').textContent='停止：'+e.message;
+  if(reviewPrevious){
+   runStats.reviewOutcome='stopped';
+   precisionReviews.set(reviewPrevious,{message:'再認識を中止したため、前の候補を保持しました。'});
+  }
   if(!results.length)results.push({file:'初期化・処理エラー',type:'other',entries:[],raw:'',notes:[String(e?.stack||e?.message||e)]});
  }finally{
   headerCache=null;
@@ -609,7 +689,7 @@ async function runRecognition(items,retry){
   if(!completed)controller?.abort();
   runStats.elapsedSeconds=+((performance.now()-start)/1000).toFixed(2);
   runStats.ocrCalls=ocrCalls;
-  runStats.resultIndices=processed.map(r=>positions.get(r.url)+1);
+  runStats.resultIndices=reviewPrevious?[]:processed.map(r=>positions.get(r.url)+1);
   runStats.initializationSeconds=+(controller?.takeInitMs()/1000||0).toFixed(2);
   busy=false;
   const rt=performance.now();
@@ -626,13 +706,13 @@ async function runRecognition(items,retry){
 }
 $('start').onclick=()=>{
  if(results.some(r=>r.entries.length)){
-  const replacement=hasEditedResults()?'今の候補と手入力した修正を消し':'今の候補を消し';
+  const replacement=results.some(hasEditedResult)?'今の候補と手入力した修正を消し':'今の候補を消し';
   if(!confirm(`${replacement}、選択中の全画像を再認識しますか？`))return;
  }
  return runRecognition(queue,false);
 };
 $('retry').onclick=()=>runRecognition(retryItems(),true);
-function json(){return JSON.stringify({version:'sh4-import-medium-v01',engine,baseline:'v11',pipeline:'v29',timing:runStats,exportedAt:new Date().toISOString(),mergedCandidates:mergeCandidates(),possibleMatches:findSimilar(mergeCandidates()),results:results.map(({url,stylePreview,...r})=>r)},null,2);}
+function json(){return JSON.stringify({version:'sh4-import-medium-v01',engine,baseline:'v11',pipeline:'v30',timing:runStats,exportedAt:new Date().toISOString(),mergedCandidates:mergeCandidates(),possibleMatches:findSimilar(mergeCandidates()),results:results.map(({url,stylePreview,...r})=>r)},null,2);}
 $('transfer').onclick=()=>{try{const candidates=mergeCandidates();if(!candidates.length)throw Error('馬名を確認してください');const key=SH4.storageKeys.draft;const previous=JSON.parse(sessionStorage.getItem(key)||'[]');sessionStorage.setItem(key,JSON.stringify([...previous,...candidates]));location.href='index.html';}catch(e){$('status').textContent='候補を渡せません：'+e.message;}};
 $('export').onclick=()=>{let u=URL.createObjectURL(new Blob([json()],{type:'application/json'})),a=el('a');a.href=u;a.download='SH4_import_medium_v01_'+engine+'_results.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(json());$('status').textContent='結果をコピーしました';}catch{let a=el('textarea');a.value=json();document.body.append(a);a.select();let ok=document.execCommand('copy');a.remove();$('status').textContent=ok?'結果をコピーしました':'コピーできません。JSON保存を使用してください。';}};renderQueue();renderResults();
