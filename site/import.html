@@ -27,7 +27,7 @@ button[hidden]{display:none}
  </div>
 </dialog>
 
-<script src="model.js?v=6"></script><script src="layout.js?v=18"></script><script src="speed.js?v=11"></script><script src="paddle-adapter.js?v=17"></script><script>
+<script src="model.js?v=6"></script><script src="running-style.js?v=1"></script><script src="layout.js?v=18"></script><script src="speed.js?v=11"></script><script src="paddle-adapter.js?v=17"></script><script>
 'use strict';
 const $=id=>document.getElementById(id), types={auto:'自動判定',list:'自己所有馬一覧',detail:'現役馬・戦績',titles:'現役馬・タイトル',apt:'現役馬・適性',hallApt:'殿堂馬・適性',hallStats:'殿堂馬・現役戦績',crown:'戴冠情報（部分画像）',other:'その他'};
 let queue=[], results=[], busy=false, cancelled=false, phase='', loadTimer=null, runStats=null, ocrCalls=0, pixelCache=new WeakMap(), imageProfile=null;
@@ -241,7 +241,30 @@ function titleAt(b,y){let cy=(b.y1+b.y2)/2-y;let i=titleY.findIndex(v=>Math.abs(
 function identityCompatible(a,b){return ['性別','世代数','毛色'].every(k=>!a[k]||!b[k]||a[k]===b[k]);}
 function findSimilar(groups){let out=[];for(let i=0;i<groups.length;i++)for(let j=i+1;j<groups.length;j++){let a=groups[i],b=groups[j],x=a.情報,y=b.情報;if(!identityCompatible(x,y)||a.馬名===b.馬名)continue;let keys=['性別','世代数','毛色','馬体重'].filter(k=>x[k]&&x[k]===y[k]);let d=distance(a.馬名,b.馬名),prefix=a.馬名.startsWith(b.馬名)||b.馬名.startsWith(a.馬名);if(keys.length>=3&&(d<=1||(d<=2&&Math.min(a.馬名.length,b.馬名.length)>=4)||prefix))out.push({馬名1:a.馬名,馬名2:b.馬名,根拠:[...keys.map(k=>k+'一致'),'馬名の編集距離 '+d],画像1:a.画像,画像2:b.画像});}return out;}
 function neutralNameStrip(c,x,y,w,h){let d=crop(c,x,y,w,h,3),ctx=d.getContext('2d'),im=ctx.getImageData(0,0,d.width,d.height),a=im.data;for(let i=0;i<a.length;i+=4){let hi=Math.max(a[i],a[i+1],a[i+2]),lo=Math.min(a[i],a[i+1],a[i+2]),l=(a[i]+a[i+1]+a[i+2])/3;let v=hi-lo>32?255:Math.max(0,Math.min(255,(205-l)*2.4));a[i]=a[i+1]=a[i+2]=v;}ctx.putImageData(im,0,0);return d;}
-function detectArrow(c,region){let [x,y,w,h]=region,p=pixels(c),xs=[];for(let xx=x;xx<x+w;xx++){let n=0;for(let yy=y;yy<y+h;yy++){let [r,g,b]=p(xx,yy);if(r>105&&r>g*1.5&&r>b*1.5&&r-g>45)n++;}if(n>=2)xs.push(xx);}if(xs.length<3||xs.length>25||xs.at(-1)-xs[0]>30)return null;return {xCenter:Math.round((xs[0]+xs.at(-1))/2),relativeX:+(((xs[0]+xs.at(-1))/2-x)/w).toFixed(3),width:xs.at(-1)-xs[0]+1,note:'赤色候補。矢印の対応表未検証、脚質は確定しません。'};}
+function readRunningStyle(c,region,reading,r,hall){
+ const ocr=SH4.ocrRunningStyle(reading);
+ if(!region)return ocr;
+ const layout=hall?'hall':'owner';
+ const inspection=SH4RunningStyle.inspect(region,pixels(c));
+ const {arrow}=inspection;
+ const outcome=SH4RunningStyle.resolve(inspection,layout,ocr);
+ r.diagnostics.styleRecognition={method:outcome.method,layout,redCount:arrow.redCount,pattern:arrow.pattern};
+ if(arrow.relativeX!==undefined){
+  const [x,,w]=region;
+  r.diagnostics.styleArrow={
+   xCenter:Math.round(x+w*arrow.relativeX),relativeX:+arrow.relativeX.toFixed(3),
+   width:Math.round(w*arrow.relativeWidth),relativeY:+arrow.relativeY.toFixed(3),
+   ...(arrow.score===undefined?{}:{shapeScore:+arrow.score.toFixed(3)}),
+  };
+ }
+ if(outcome.method==='conflict')r.notes.push(`脚質：画像と文字の候補が一致しません（${outcome.alternatives.join(' / ')}、要確認）。`);
+ if(outcome.method==='unverified-arrow'){
+  const {count,position}=arrow.pattern;
+  r.notes.push(`脚質：矢印${count}個のうち、左から${position}番目が赤の候補です。脚質名は元画像で確認してください（要確認）。`);
+ }
+ if(!outcome.value)r.stylePreview=crop(c,...region,2).toDataURL();
+ return outcome.value;
+}
 function crownCandidate(s){let t=compact(s);if(!t)return '';if(/冠$/.test(t))return t.replace(/ダートニ冠$/,'ダート二冠');if(/^[ァ-ヶ一-龥0-9]+[23二三]慌$/.test(t))return t.replace(/慌$/,'冠')+' [候補・要確認]';return t+' [要確認]';}
 const traitDict=['勇躍天翔','外枠巧者','京都巧者','アイアンホース','不屈の精神','根性発揮','クラシック'];
 function traitCandidate(s){let t=compact(s);if(!t)return '';if(traitDict.includes(t))return t;let a=traitDict.map(n=>({n,d:distance(t,n)})).sort((a,b)=>a.d-b.d);if(t.length>=4&&a[0].d===1&&a[1].d>1)return a[0].n+' [候補・要確認]';return t;}
@@ -385,7 +408,7 @@ phase='必要領域を一括認識';let batch=await readFields(keys,strips),v=Ob
   }
  }
 }
-r.raw=[...keys,...specialKeys].map(k=>`[${k}] ${v[k]}`).join('\n');let basics=basic(v.basic||''),name=nameFrom(v.name||'');let e={馬名:validName(name)?name:'',性別:sexHeader(c,hall,y,scaleY),世代数:basics.世代数,年齢区分:basics.年齢区分,毛色:basics.毛色,馬体重:hall?'':basics.馬体重,獲得賞金:prizeNumber(v.prize||''),状態:hall?'殿堂馬':basics.状態||''};e.脚質=SH4.ocrRunningStyle(v.style);
+r.raw=[...keys,...specialKeys].map(k=>`[${k}] ${v[k]}`).join('\n');let basics=basic(v.basic||''),name=nameFrom(v.name||'');let e={馬名:validName(name)?name:'',性別:sexHeader(c,hall,y,scaleY),世代数:basics.世代数,年齢区分:basics.年齢区分,毛色:basics.毛色,馬体重:hall?'':basics.馬体重,獲得賞金:prizeNumber(v.prize||''),状態:hall?'殿堂馬':basics.状態||''};e.脚質=readRunningStyle(c,regions.style,v.style,r,hall);
 if(!e.脚質&&/^(?:脚質?)?[:：]?ディープま$/.test(compact(v.style))){
  r.diagnostics.styleReading=v.style;
  r.notes.push('脚質：途中まで読み取れました。元画像で確認してください（要確認）。');
@@ -394,11 +417,6 @@ let alt=nameFrom(v.nameAlt||''),pa=prizeNumber(v.prizeAlt||'');r.diagnostics.nam
 if(validName(alt)){if(!e.馬名)e.馬名=alt;else if(alt!==e.馬名)r.notes.push(`馬名：${e.馬名} / ${alt}（候補・要確認）`);}
 if(!hall&&/獲得賞金[^0-9枚_]*[0-9]/.test(compact(v.prize||''))&&/獲得賞金[^0-9枚_]*[^0-9枚_\s]\d/.test(compact(v.prize||'')))r.notes.push('獲得賞金：数字の前に不明な文字があります。先頭桁を確認（要確認）。');
 if(pa){if(!e.獲得賞金){e.獲得賞金=pa;r.notes.push('獲得賞金：補助認識値（要確認）');}else if(pa!==e.獲得賞金)r.notes.push(`獲得賞金：${e.獲得賞金} / ${pa}（候補・要確認）`);}
-if(!e.脚質&&regions.style){
- const arrow=detectArrow(c,regions.style);
- if(arrow)r.diagnostics.styleArrow=arrow;
- r.stylePreview=crop(c,...regions.style,2).toDataURL();
-}
 if(!e.馬名)r.notes.push('馬名未認識。入力してください。');
 if(!e.年齢区分&&ageHint(v.basic||''))r.notes.push('年齢区分：古馬の可能性（候補・要確認）。原画像を確認して入力してください。');
 if(type==='detail'||type==='hallStats'){let total=compact(v.total).match(/(\d+)戦(\d+)勝/);e.出走回数=total?.[1]||'';e.勝利数=total?.[2]||'';e.勝率=pct(v.win);e.連対率=pct(v.place);r.notes.push('グレード別の勝率・連対率は着順数から計算（小数第2位まで切り捨て）。総合率は画像から読み取り。');e.詳細戦績=grades.map((g,i)=>{let a=counts(v['count'+i]);return {グレード:g,'1着':a[0],'2着':a[1],'3着':a[2],着外:a[3],勝率:rateFrom(a,1),連対率:rateFrom(a,2)};});if(e.詳細戦績.every(row=>statKeys.slice(0,4).every(k=>/^\d+$/.test(row[k])))){let a=statKeys.slice(0,4).map(k=>String(e.詳細戦績.reduce((n,row)=>n+Number(row[k]),0)));let derived={出走回数:String(a.reduce((n,v)=>n+Number(v),0)),勝利数:a[0],勝率:rateFrom(a,1),連対率:rateFrom(a,2)};let filled=[];for(const k in derived)if(e[k]===''){e[k]=derived[k];filled.push(k);}if(filled.length)r.notes.push('詳細戦績から補完（画像の総合値は未認識・要確認）：'+filled.join('、'));}}
@@ -593,7 +611,7 @@ async function runRecognition(items,retry){
 }
 $('start').onclick=()=>runRecognition(queue,false);
 $('retry').onclick=()=>runRecognition(retryItems(),true);
-function json(){return JSON.stringify({version:'sh4-import-medium-v01',engine,baseline:'v11',pipeline:'v27',timing:runStats,exportedAt:new Date().toISOString(),mergedCandidates:mergeCandidates(),possibleMatches:findSimilar(mergeCandidates()),results:results.map(({url,stylePreview,...r})=>r)},null,2);}
+function json(){return JSON.stringify({version:'sh4-import-medium-v01',engine,baseline:'v11',pipeline:'v28',timing:runStats,exportedAt:new Date().toISOString(),mergedCandidates:mergeCandidates(),possibleMatches:findSimilar(mergeCandidates()),results:results.map(({url,stylePreview,...r})=>r)},null,2);}
 $('transfer').onclick=()=>{try{const candidates=mergeCandidates();if(!candidates.length)throw Error('馬名を確認してください');const key=SH4.storageKeys.draft;const previous=JSON.parse(sessionStorage.getItem(key)||'[]');sessionStorage.setItem(key,JSON.stringify([...previous,...candidates]));location.href='index.html';}catch(e){$('status').textContent='候補を渡せません：'+e.message;}};
 $('export').onclick=()=>{let u=URL.createObjectURL(new Blob([json()],{type:'application/json'})),a=el('a');a.href=u;a.download='SH4_import_medium_v01_'+engine+'_results.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(json());$('status').textContent='結果をコピーしました';}catch{let a=el('textarea');a.value=json();document.body.append(a);a.select();let ok=document.execCommand('copy');a.remove();$('status').textContent=ok?'結果をコピーしました':'コピーできません。JSON保存を使用してください。';}};renderQueue();renderResults();
