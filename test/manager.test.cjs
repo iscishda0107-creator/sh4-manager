@@ -115,6 +115,46 @@ test('OCR updates flag conflicting identity and preview only changes that would 
   assert.equal(horse.獲得賞金,'800');
 });
 
+test('same-name screenshots stay separate when identity is ambiguous regardless of order', () => {
+  const make = (imageIndex, 性別='') => ({name:'同名馬',imageIndex,info:{性別}});
+  const sparse=make(0), colt=make(1,'牡'), filly=make(2,'牝');
+  assert.deepEqual(model.ocrGroups([sparse,colt,filly]),[[sparse],[colt],[filly]]);
+  assert.deepEqual(model.ocrGroups([filly,colt,sparse]),[[filly],[colt],[sparse]]);
+  assert.deepEqual(model.ocrGroups([sparse,colt]),[[sparse,colt]]);
+  assert.deepEqual(model.ocrGroups([sparse,make(0)]),[[sparse],[make(0)]]);
+});
+
+test('conflicting OCR readings preserve saved values until one whole screenshot is selected', () => {
+  const from = (source, prize, starts, wins, places) => ({source,info:{
+    獲得賞金:prize, 毛色:'鹿毛', 出走回数:starts, 勝利数:wins,
+    詳細戦績:[{グレード:'SWBC','1着':wins,'2着':places}],
+  }});
+  const oldReading=from('画像1','810','1','1','0');
+  const newReading=from('画像2','910','2','1','1');
+  const {info,conflicts}=model.combineOcrSources([oldReading,newReading]);
+  assert.deepEqual(info,{毛色:'鹿毛'});
+  assert.deepEqual(conflicts.map(c=>c.項目),['獲得賞金','戦績']);
+  assert.deepEqual(conflicts[0].候補,[{値:'810',出典:['画像1']},{値:'910',出典:['画像2']}]);
+  const draft={馬名:'テストホース',情報:info,矛盾:conflicts};
+  const existing={...model.blank(),馬名:draft.馬名,獲得賞金:'1000',出走回数:'9'};
+  assert.equal(model.fromOCR(model.chooseOcrValues(draft,new Map()),existing).獲得賞金,'1000');
+  assert.equal(model.fromOCR(model.chooseOcrValues(draft,new Map()),existing).出走回数,'9');
+  const selected=model.chooseOcrValues(draft,new Map([['獲得賞金',1],['戦績',0]]));
+  assert.equal(selected.情報.獲得賞金,'910');
+  assert.equal(selected.情報.出走回数,'1');
+  assert.equal(selected.情報.詳細戦績[0]['2着'],'0');
+  assert.deepEqual(draft.情報,{毛色:'鹿毛'});
+});
+
+test('complementary OCR readings combine and a verified zero title count raises disagreements', () => {
+  const {info,conflicts}=model.combineOcrSources([
+    {source:'画像1',info:{馬体重:'430',獲得タイトル:'',獲得タイトル件数:'0',詳細戦績:[{グレード:'SWBC','1着':'0','2着':''}]}},
+    {source:'画像2',info:{世代数:'5',獲得タイトル:'大阪杯',獲得タイトル件数:'1',詳細戦績:[{グレード:'SWBC','1着':'0','2着':'1'}]}},
+  ]);
+  assert.deepEqual(info,{馬体重:'430',世代数:'5',詳細戦績:[{グレード:'SWBC','1着':'0','2着':'1'}]});
+  assert.deepEqual(conflicts,[{項目:'獲得タイトル',候補:[{値:'',出典:['画像1']},{値:'大阪杯',出典:['画像2']}]}]);
+});
+
 test('pedigree visits all reachable generations and shows repeated ancestors once', () => {
   const make = (id,父='',母='') => ({id,父,母});
   const family = [

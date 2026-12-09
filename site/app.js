@@ -32,9 +32,36 @@ function review(i){
  const c=pending[i];
  if(!c)return;
  root.replaceChildren();
- const p=panel(),preview=E('div');
- p.append(E('h2',c.馬名||'認識候補'),note('登録先を選択してください。未認識の項目は既存値を保持します。'),
-  ...(c.要確認||[]).map(w=>E('p',w,'warn')));
+ const p=panel(),preview=E('div'),resolution=E('div'),choices=new Map();
+ const candidate=()=>M.chooseOcrValues(c,choices);
+ p.append(E('h2',c.馬名||'認識候補'),note('登録先を選択してください。未認識の項目は既存値を保持します。'));
+ const warnings=E('details');
+ if(c.要確認?.length)warnings.append(E('summary',`認識時の確認事項（${c.要確認.length}件）`),
+  ...c.要確認.map(w=>E('p',w,'warn')));
+ if(c.矛盾?.length)resolution.append(E('h3','画像によって異なる項目'),
+  note('反映する値を選べます。未選択の項目は登録時に空欄、更新時に保存済みの値になります。'));
+ for(const {項目,候補} of c.矛盾??[]){
+  const options=[{value:'',label:'反映しない'},...候補.map(({値,出典},j)=>({
+   value:String(j),label:`${j+1}. ${項目==='戦績'?出典.join('・'):値||'なし'}`,
+  }))];
+  resolution.append(field(項目,'',options,value=>{
+   if(value==='')choices.delete(項目);
+   else choices.set(項目,Number(value));
+   renderPreview();
+  }));
+  const details=E('details');
+  details.append(E('summary',`${項目}の値と出典`));
+  for(const [j,{値,出典}] of 候補.entries()){
+   details.append(E('p',`${j+1}. ${出典.join('・')}`));
+   if(項目==='戦績'){
+    for(const [key,value] of Object.entries(値)){
+     if(key!=='詳細戦績')details.append(note(`${key} ${value}`));
+     else for(const row of value)details.append(note(`${row.グレード} ${M.counts.map(k=>row[k]||'―').join(' / ')}`));
+    }
+   }else details.append(note(値||'なし'));
+  }
+  resolution.append(details);
+ }
  const matches=[],others=[];
  for(const h of horses){
   const differences=M.ocrIdentityDifferences(c,h);
@@ -46,12 +73,13 @@ function review(i){
  let target=matches.length?'':newRecord;
  let confirmMismatch;
  const proceed=B('内容を確認する',()=>{
-  if(target===newRecord){edit(M.fromOCR(c),i,c.要確認||[]);return;}
+  const selected=candidate();
+  if(target===newRecord){edit(M.fromOCR(selected),i,c.要確認||[]);return;}
   const old=horses.find(h=>h.id===target);
   if(!old||proceed.disabled)return;
-  const warnings=[...(c.要確認||[])];
-  if(confirmMismatch)warnings.push('登録先との個体情報の差異を確認済みです。馬名・性別・世代・毛色を保存前に見比べてください。');
-  edit(M.fromOCR(c,old),i,warnings);
+  const editWarnings=[...(c.要確認||[])];
+  if(confirmMismatch)editWarnings.push('登録先との個体情報の差異を確認済みです。馬名・性別・世代・毛色を保存前に見比べてください。');
+  edit(M.fromOCR(selected,old),i,editWarnings);
  },'primary');
  function renderPreview(){
   preview.replaceChildren();
@@ -71,7 +99,7 @@ function review(i){
    label.prepend(confirmMismatch);
    preview.append(label);
   }
-  const changes=M.ocrChanges(c,old);
+  const changes=M.ocrChanges(candidate(),old);
   if(!changes.length){preview.append(note('OCRによる変更候補はありません。'));return;}
   const diff=E('dl',undefined,'ocr-diff');
   for(const {field,before,after} of changes){
@@ -80,7 +108,9 @@ function review(i){
   preview.append(E('h3','OCRによる変更候補'),diff);
  }
  const options=[{value:'',label:'登録先を選択'},{value:newRecord,label:'新しい馬として登録'},...matches,...others];
- p.append(field('登録先',target,options,v=>{target=v;renderPreview();}),preview,proceed,B('戻る',home));
+ p.append(field('登録先',target,options,v=>{target=v;renderPreview();}),resolution,preview);
+ if(warnings.childNodes.length)p.append(warnings);
+ p.append(proceed,B('戻る',home));
  renderPreview();
  root.append(p);
 }
