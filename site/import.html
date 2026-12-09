@@ -2,7 +2,30 @@
 :root{color-scheme:dark;--bg:#10151a;--panel:#1a222b;--line:#35424f;--muted:#b0bdc9;--accent:#65d7b1}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f0f4f7;font:16px/1.55 system-ui,sans-serif}main{max-width:800px;margin:auto;padding:20px 14px 60px}h1{font-size:26px;margin:0}h2{font-size:19px;margin:0 0 12px}h3{font-size:16px;margin:0 0 10px}p{margin:8px 0}.muted,small{color:var(--muted)}.tag{font-size:12px;color:var(--accent);letter-spacing:.1em}section,article{background:var(--panel);border:1px solid var(--line);padding:16px;border-radius:14px;margin:14px 0}button,input,select,textarea{font:inherit;color:inherit}button,.pick{display:inline-block;background:#263642;border:1px solid #435563;border-radius:10px;padding:11px 15px;cursor:pointer;text-align:center}button.primary{background:var(--accent);color:#10271f;font-weight:700;border:0}button:disabled{opacity:.45;cursor:default}.pick{width:100%;margin-bottom:10px}input[type=file]{position:absolute;width:1px;height:1px;opacity:0}input:focus-visible+.pick{outline:2px solid white}.actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}select,input[type=text],textarea{width:100%;border:1px solid #495663;background:#10171e;border-radius:8px;padding:8px}textarea{min-height:90px;resize:vertical}label.field{display:block;color:var(--muted);font-size:13px;margin:8px 0}.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px}.wide{grid-column:1/-1}.file{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}.file img{width:52px;height:82px;object-fit:contain;background:#10171e;border-radius:5px}.file span{overflow-wrap:anywhere;flex:1;font-size:13px}.file select{font-size:13px;max-width:145px}.result-head{display:flex;align-items:center;gap:10px}.result-head img{width:44px;height:68px;object-fit:contain}.result-head div{min-width:0;overflow-wrap:anywhere}progress{width:100%;accent-color:var(--accent)}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:#11171d;padding:10px;border-radius:8px}.warn{color:#ffca83}.ok{color:var(--accent)}summary{cursor:pointer}.line{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}.empty{padding:12px;color:var(--muted);text-align:center}footer{font-size:12px;color:var(--muted)}
 table.stats{width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed}.stats th,.stats td{padding:3px;border:1px solid var(--line);text-align:center}.stats th:first-child{width:20%}.stats input{width:100%;min-width:0;padding:4px 1px;text-align:center;font-size:12px}.scroll{overflow-x:auto}.stats{min-width:500px}.stats th{color:var(--muted)} .stats input[type=text]{border-radius:4px} .style-preview{grid-column:1/-1}.style-preview img{display:block;max-width:100%;height:auto;margin-top:8px}
 button[hidden]{display:none}
+.original-link{display:inline-block;color:var(--accent);padding:10px 0}
+.original-viewer{width:min(850px,calc(100% - 24px));max-width:none;max-height:90vh;max-height:90dvh;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:inherit}
+.original-viewer[open]{display:flex;flex-direction:column}
+.original-viewer::backdrop{background:#000b}
+.original-viewer h2{margin:0}
+.original-filename{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.original-scroll{overflow:auto;min-height:0;overscroll-behavior:contain}
+.original-scroll img{display:block;width:100%;height:auto}
+.original-scroll img[hidden]{display:none}
+.original-scroll[data-zoomed] img{width:200%}
 </style></head><body><main><div class="tag">UNOFFICIAL • SH4 IMPORT v01</div><a href="index.html" style="color:var(--accent)">← 所有馬管理に戻る</a><h1>スクショ取り込み</h1><p class="muted">画像から所有馬の登録候補を抽出し、確認した候補を管理画面へ渡します。</p><section><h2>01　スクリーンショット</h2><input id="files" type="file" accept="image/*" multiple><label class="pick" for="files">＋ 画像を選択（複数可）</label><div id="queue" class="empty">画像を選んでください</div><p><small>画面種類は自動判定。必要なら画像ごとに指定できます。標準モードは大きなOCR用画像のサイズを抑え、短時間の打ち切りや同一領域の自動再試行を行いません。未認識が残った画像は精密モードで再実行できます。画像は元のサイズ推奨。</small></p><label class="field">認識エンジン<select id="engine"><option value="medium" selected>PP-OCRv6 medium（RapidAIモデル・端末内）</option><option value="tesseract">Tesseract（補助用）</option></select></label><p class="muted"><small>認識はブラウザ内で行います。初回はモデルと実行ライブラリの取得に約185MBの通信が必要です。画像は外部OCRサービスに送信しません。</small></p><label class="field">認識モード<select id="mode"><option value="fast">標準（大きい領域の文字検出を高速化）</option><option value="precision">精密（従来画質・不足項目補完）</option></select></label><label><input id="reuse" type="checkbox"> 同じ画像の認識結果を再利用（このページ内のみ）</label><div class="actions"><button class="primary" id="start" disabled>認識を開始</button><button id="retry" disabled hidden>未処理・失敗分だけ再試行</button><button id="stop" disabled>中止</button><button id="clear">クリア</button></div><progress id="progress" max="100" value="0"></progress><p id="status" role="status" aria-live="polite">待機中</p><p class="muted"><small>HTTPSの静的ホスティングに配置して利用します。自宅PCや課金設定は不要。モデルの取得や認識には通信・端末メモリが必要です。読み込みエラー時は結果を確認してください。</small></p></section><section><h2>02　認識結果</h2><p class="muted">空欄は未認識。結果は編集できます。馬名のない画面は対象馬名を手入力してください。馬名が完全一致する候補は統合プレビューで確認できます。同名馬・矛盾は確認してください。</p><div id="merged"></div><div id="results"><div class="empty">結果はここに表示されます</div></div><div class="actions"><button class="primary" id="transfer" disabled>確認候補を管理画面へ</button><button id="export" disabled>検証結果をJSON保存</button><button id="copy" disabled>結果をコピー</button></div></section><footer>非公式・個人用試作版。セガの公式サービスとは無関係です。OCRモデルはRapidAIのPP-OCRv6 medium。ブラウザでの実行にはPaddleOCR.jsを使用します。</footer></main>
+<dialog id="original-viewer" class="original-viewer" aria-labelledby="original-title" aria-describedby="original-filename">
+ <h2 id="original-title">元画像</h2>
+ <p id="original-filename" class="muted original-filename"></p>
+ <div class="actions">
+  <button type="button" id="original-zoom">拡大</button>
+  <form method="dialog"><button autofocus>閉じる</button></form>
+ </div>
+ <p id="original-error" class="warn" role="status" hidden>元画像を表示できません。</p>
+ <div id="original-scroll" class="original-scroll" role="region" tabindex="0" aria-label="元画像の表示範囲">
+  <img id="original-image" alt="取り込んだスクリーンショット">
+ </div>
+</dialog>
+
 <script src="model.js?v=6"></script><script src="layout.js?v=18"></script><script src="speed.js?v=11"></script><script src="paddle-adapter.js?v=17"></script><script>
 'use strict';
 const $=id=>document.getElementById(id), types={auto:'自動判定',list:'自己所有馬一覧',detail:'現役馬・戦績',titles:'現役馬・タイトル',apt:'現役馬・適性',hallApt:'殿堂馬・適性',hallStats:'殿堂馬・現役戦績',crown:'戴冠情報（部分画像）',other:'その他'};
@@ -15,15 +38,20 @@ function retryItems(){
  const recognized=new Set(results.filter(r=>r.entries.length).map(r=>r.url));
  return queue.filter(item=>!recognized.has(item.url));
 }
+function releaseUnusedImages(previous){
+ const used=new Set([...queue,...results].map(item=>item.url));
+ const urls=new Set(previous.map(item=>item.url));
+ for(const url of urls)if(url&&!used.has(url))URL.revokeObjectURL(url);
+}
 function ui(){ $('start').disabled=busy||!queue.length;$('mode').disabled=busy;$('engine').disabled=busy;$('reuse').disabled=busy;$('stop').disabled=!busy;$('clear').disabled=busy;$('files').disabled=busy;$('export').disabled=busy||!results.length;$('copy').disabled=busy||!results.length;$('transfer').disabled=busy||!results.some(r=>r.entries.length);
  const retry=$('retry');
  retry.hidden=!results.length||!retryItems().length;
  retry.disabled=busy||retry.hidden;
  document.querySelectorAll('#queue select,#queue button,#results input,#results textarea').forEach(e=>e.disabled=busy);
 }
-function renderQueue(){const q=$('queue');q.replaceChildren();q.className=queue.length?'':'empty';if(!queue.length)q.textContent='画像を選んでください';queue.forEach((f,i)=>{let d=el('div',undefined,'file'),img=el('img');img.src=f.url;img.alt='選択画像';d.append(img,el('span',f.file.name));let s=el('select');s.setAttribute('aria-label','画像の種類');for(const [k,v] of Object.entries(types)){let o=el('option',v);o.value=k;s.append(o);}s.value=f.type;s.onchange=()=>f.type=s.value;let b=el('button','×');b.setAttribute('aria-label','画像を削除');b.onclick=()=>{URL.revokeObjectURL(f.url);queue.splice(i,1);renderQueue();};d.append(s,b);q.append(d);});ui();}
+function renderQueue(){const q=$('queue');q.replaceChildren();q.className=queue.length?'':'empty';if(!queue.length)q.textContent='画像を選んでください';queue.forEach((f,i)=>{let d=el('div',undefined,'file'),img=el('img');img.src=f.url;img.alt='選択画像';d.append(img,el('span',f.file.name));let s=el('select');s.setAttribute('aria-label','画像の種類');for(const [k,v] of Object.entries(types)){let o=el('option',v);o.value=k;s.append(o);}s.value=f.type;s.onchange=()=>f.type=s.value;let b=el('button','×');b.setAttribute('aria-label','画像を削除');b.onclick=()=>{queue.splice(i,1);releaseUnusedImages([f]);renderQueue();};d.append(s,b);q.append(d);});ui();}
 $('files').onchange=e=>{for(const f of e.target.files)queue.push({file:f,url:URL.createObjectURL(f),type:'auto'});e.target.value='';renderQueue();};
-$('clear').onclick=()=>{queue.forEach(f=>URL.revokeObjectURL(f.url));queue=[];results=[];renderQueue();renderResults();$('progress').value=0;$('status').textContent='待機中';};
+$('clear').onclick=()=>{const previous=[...queue,...results];queue=[];results=[];releaseUnusedImages(previous);renderQueue();renderResults();$('progress').value=0;$('status').textContent='待機中';};
 $('stop').onclick=()=>{cancelled=true;controller?.abort();$('status').textContent='中止しています';};
 function check(){if(cancelled)throw Error('中止しました');}
 function canvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c;}
@@ -399,6 +427,50 @@ if(['detail','hallStats','apt','hallApt'].includes(type)){
 }
 r.entries.push(e);return r;}
 
+const originalViewer=$('original-viewer'), originalScroll=$('original-scroll');
+const originalImage=$('original-image'), originalZoom=$('original-zoom'), originalError=$('original-error');
+let originalOpener;
+function originalImageLink(result){
+ const link=el('a','元画像を開く','original-link');
+ link.href=result.url;
+ link.target='_blank';
+ link.rel='noopener';
+ link.onclick=event=>{
+  if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||typeof originalViewer.showModal!=='function')return;
+  originalViewer.showModal();
+  event.preventDefault();
+  originalOpener=link;
+  $('original-filename').textContent=result.file;
+  originalError.hidden=true;
+  originalImage.hidden=false;
+  originalZoom.disabled=true;
+  originalZoom.textContent='拡大';
+  originalScroll.removeAttribute('data-zoomed');
+  originalScroll.scrollTop=0;
+  originalScroll.scrollLeft=0;
+  originalImage.src=result.url;
+ };
+ return link;
+}
+originalImage.onload=()=>{
+ originalImage.hidden=false;
+ originalError.hidden=true;
+ originalZoom.disabled=false;
+};
+originalImage.onerror=()=>{
+ if(!originalViewer.open)return;
+ originalImage.hidden=true;
+ originalError.hidden=false;
+};
+originalZoom.onclick=()=>{
+ const zoomed=originalScroll.toggleAttribute('data-zoomed');
+ originalZoom.textContent=zoomed?'幅に合わせる':'拡大';
+};
+originalViewer.onclose=()=>{
+ originalImage.removeAttribute('src');
+ if(originalOpener?.isConnected)originalOpener.focus({preventScroll:true});
+ originalOpener=null;
+};
 function stylePreview(src){
  const details=el('details',undefined,'style-preview'), image=el('img');
  image.src=src;
@@ -406,7 +478,7 @@ function stylePreview(src){
  details.append(el('summary','脚質欄の画像を拡大'),image);
  return details;
 }
-function renderResults(){const root=$('results');root.replaceChildren();renderMerged();if(!results.length){root.append(el('div','結果はここに表示されます','empty'));ui();return;}results.forEach(r=>{let a=el('article'),head=el('div',undefined,'result-head'),im=el('img');im.src=r.url;im.alt='元画像';let text=el('div');text.append(el('h3',types[r.type]||r.type),el('small',r.file+(r.elapsedSeconds!=null?` / ${r.elapsedSeconds}秒・OCR ${r.ocrCalls}回`:'')));head.append(im,text);a.append(head);for(const n of r.notes||[])a.append(el('p',n,'warn'));r.entries.forEach((entry,i)=>{let d=el('div',undefined,'line');d.append(el('h3',`登録候補 ${i+1}`));let fields=el('div',undefined,'fields');for(const [k,v] of Object.entries(entry)){if(k==='詳細戦績')continue;let multi=['獲得タイトル','戴冠情報','主な勝鞍','特性'].includes(k),l=el('label',k,'field'+(multi||k==='馬名'?' wide':'')),inp=el(multi?'textarea':'input');if(!multi)inp.type='text';inp.value=v??'';inp.placeholder='未認識・未登録';inp.oninput=()=>{entry[k]=inp.value;d.querySelector('.stats')?.dispatchEvent(new Event('refreshstats'));renderMerged();};l.append(inp);fields.append(l);if(k==='脚質'&&r.stylePreview)fields.append(stylePreview(r.stylePreview));}d.append(fields);for(const w of entryWarnings(r,entry).filter(x=>!entry.詳細戦績||!checkStats(entry).includes(x)))d.append(el('p',w,'warn'));if(entry.詳細戦績)d.append(statsEditor(entry));a.append(d);});let det=el('details'),s=el('summary','全文OCR・診断情報');det.append(s,el('pre',r.raw||'（なし）'));if(r.diagnostics)det.append(el('pre',JSON.stringify(r.diagnostics,null,2)));if(r.profile)det.append(el('pre',JSON.stringify(r.profile,null,2)));if(r.titleRegions?.length)det.append(el('pre',JSON.stringify(r.titleRegions,null,2)));a.append(det);root.append(a);});ui();}
+function renderResults(){const root=$('results');root.replaceChildren();renderMerged();if(!results.length){root.append(el('div','結果はここに表示されます','empty'));ui();return;}results.forEach(r=>{let a=el('article'),head=el('div',undefined,'result-head'),im=el('img');if(r.url)im.src=r.url;im.alt='元画像';let text=el('div');text.append(el('h3',types[r.type]||r.type),el('small',r.file+(r.elapsedSeconds!=null?` / ${r.elapsedSeconds}秒・OCR ${r.ocrCalls}回`:'')));if(r.url)text.append(el('br'),originalImageLink(r));head.append(im,text);a.append(head);for(const n of r.notes||[])a.append(el('p',n,'warn'));r.entries.forEach((entry,i)=>{let d=el('div',undefined,'line');d.append(el('h3',`登録候補 ${i+1}`));let fields=el('div',undefined,'fields');for(const [k,v] of Object.entries(entry)){if(k==='詳細戦績')continue;let multi=['獲得タイトル','戴冠情報','主な勝鞍','特性'].includes(k),l=el('label',k,'field'+(multi||k==='馬名'?' wide':'')),inp=el(multi?'textarea':'input');if(!multi)inp.type='text';inp.value=v??'';inp.placeholder='未認識・未登録';inp.oninput=()=>{entry[k]=inp.value;d.querySelector('.stats')?.dispatchEvent(new Event('refreshstats'));renderMerged();};l.append(inp);fields.append(l);if(k==='脚質'&&r.stylePreview)fields.append(stylePreview(r.stylePreview));}d.append(fields);for(const w of entryWarnings(r,entry).filter(x=>!entry.詳細戦績||!checkStats(entry).includes(x)))d.append(el('p',w,'warn'));if(entry.詳細戦績)d.append(statsEditor(entry));a.append(d);});let det=el('details'),s=el('summary','全文OCR・診断情報');det.append(s,el('pre',r.raw||'（なし）'));if(r.diagnostics)det.append(el('pre',JSON.stringify(r.diagnostics,null,2)));if(r.profile)det.append(el('pre',JSON.stringify(r.profile,null,2)));if(r.titleRegions?.length)det.append(el('pre',JSON.stringify(r.titleRegions,null,2)));a.append(det);root.append(a);});ui();}
 function imageElapsedMs(start){
  return Math.max(0,performance.now()-start-(imageProfile.stages.modelWaitMs??0));
 }
@@ -418,7 +490,9 @@ async function runRecognition(items,retry){
  mode=$('mode').value;
  engine=$('engine').value;
  if(activeEngine!==engine){controller?.abort();controller=null;activeEngine=engine;}
+ const previous=results;
  results=retry?results.filter(r=>r.url):[];
+ releaseUnusedImages(previous);
  const positions=new Map(results.map((r,i)=>[r.url,i])), processed=[];
  function record(result){
   result.engine=engine;
@@ -518,7 +592,7 @@ async function runRecognition(items,retry){
 }
 $('start').onclick=()=>runRecognition(queue,false);
 $('retry').onclick=()=>runRecognition(retryItems(),true);
-function json(){return JSON.stringify({version:'sh4-import-medium-v01',engine,baseline:'v11',pipeline:'v26',timing:runStats,exportedAt:new Date().toISOString(),mergedCandidates:mergeCandidates(),possibleMatches:findSimilar(mergeCandidates()),results:results.map(({url,stylePreview,...r})=>r)},null,2);}
+function json(){return JSON.stringify({version:'sh4-import-medium-v01',engine,baseline:'v11',pipeline:'v27',timing:runStats,exportedAt:new Date().toISOString(),mergedCandidates:mergeCandidates(),possibleMatches:findSimilar(mergeCandidates()),results:results.map(({url,stylePreview,...r})=>r)},null,2);}
 $('transfer').onclick=()=>{try{const candidates=mergeCandidates();if(!candidates.length)throw Error('馬名を確認してください');const key=SH4.storageKeys.draft;const previous=JSON.parse(sessionStorage.getItem(key)||'[]');sessionStorage.setItem(key,JSON.stringify([...previous,...candidates]));location.href='index.html';}catch(e){$('status').textContent='候補を渡せません：'+e.message;}};
 $('export').onclick=()=>{let u=URL.createObjectURL(new Blob([json()],{type:'application/json'})),a=el('a');a.href=u;a.download='SH4_import_medium_v01_'+engine+'_results.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(json());$('status').textContent='結果をコピーしました';}catch{let a=el('textarea');a.value=json();document.body.append(a);a.select();let ok=document.execCommand('copy');a.remove();$('status').textContent=ok?'結果をコピーしました':'コピーできません。JSON保存を使用してください。';}};renderQueue();renderResults();
