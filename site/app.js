@@ -241,37 +241,90 @@ function tree(id){
  if(!h)return;
  const {ancestors,descendants}=M.pedigree(horses,id);
  const viewKey=profile+':'+id;
- const state=treeViews.get(viewKey)??{size:100,up:2,down:1,left:0,top:0};
+ const state=treeViews.get(viewKey)??{size:100,up:2,down:1,mode:'all',scroll:{}};
  treeViews.set(viewKey,state);
  root.replaceChildren();
- const p=panel(), controls=E('div',undefined,'row');
+ const p=panel(), controls=E('div',undefined,'row'), modes=E('div',undefined,'tabs');
+ modes.setAttribute('role','group');
+ modes.setAttribute('aria-label','系統樹の表示範囲');
  p.append(E('h2','系統樹'),note(h.馬名+'の祖先と子孫。馬名をタップすると詳細を開けます。'));
  const viewport=E('div',undefined,'scroll pedigree-scroll');
  viewport.tabIndex=0;
  viewport.setAttribute('aria-label','系統樹をスクロール');
  const grid=E('div',undefined,'pedigree');
  viewport.append(grid);
- viewport.onscroll=()=>{state.left=viewport.scrollLeft;state.top=viewport.scrollTop;};
+ function rememberPosition(){
+  state.scroll[state.mode]={left:viewport.scrollLeft,top:viewport.scrollTop};
+ }
+ function restorePosition(){
+  const position=state.scroll[state.mode];
+  viewport.scrollLeft=position?.left??0;
+  viewport.scrollTop=position?.top??0;
+ }
+ viewport.onscroll=()=>{if(viewport.isConnected)rememberPosition();};
+ const modeButtons=new Map();
+ for(const [mode,label] of [['all','全体'],['ancestors','祖先'],['descendants','子孫']]){
+  const button=B(label,()=>{
+   if(mode===state.mode)return;
+   rememberPosition();
+   state.mode=mode;
+   render();
+   restorePosition();
+  });
+  modeButtons.set(mode,button);
+  modes.append(button);
+ }
  const sizeLabel=E('output');
  const minus=B('縮小',()=>zoom(-10));
  const plus=B('拡大',()=>zoom(10));
+ function zoomAnchor(){
+  const area=viewport.getBoundingClientRect();
+  const centerX=(area.left+area.right)/2,centerY=(area.top+area.bottom)/2;
+  let nearest=null, closest=Infinity;
+  for(const node of grid.querySelectorAll('.node')){
+   const rect=node.getBoundingClientRect();
+   if(rect.right<=area.left||rect.left>=area.right||rect.bottom<=area.top||rect.top>=area.bottom)continue;
+   const distance=Math.hypot((rect.left+rect.right)/2-centerX,(rect.top+rect.bottom)/2-centerY);
+   if(distance<closest){nearest=node;closest=distance;}
+  }
+  return nearest;
+ }
  function zoom(delta){
+  const anchor=delta?zoomAnchor():null,before=anchor?.getBoundingClientRect();
   state.size=Math.max(70,Math.min(150,state.size+delta));
   grid.style.setProperty('--pedigree-unit',state.size/100+'rem');
   sizeLabel.textContent=state.size+'%';
   minus.disabled=state.size===70;
   plus.disabled=state.size===150;
+  if(before){
+   const after=anchor.getBoundingClientRect();
+   viewport.scrollLeft+=(after.left+after.right-before.left-before.right)/2;
+   viewport.scrollTop+=(after.top+after.bottom-before.top-before.bottom)/2;
+   rememberPosition();
+  }
+ }
+ function jumpToHorse(){
+  const node=grid.querySelector('.pedigree-subject');
+  if(!node)return;
+  viewport.scrollLeft=0;
+  viewport.scrollTop+=node.getBoundingClientRect().top-viewport.getBoundingClientRect().top-12;
+  node.focus({preventScroll:true});
+  rememberPosition();
  }
  controls.append(minus,sizeLabel,plus,B('100%に戻す',()=>zoom(100-state.size)),
-  B('詳細へ戻る',()=>detail(id)));
- p.append(controls,viewport);
+  B('対象馬へ',jumpToHorse),B('詳細へ戻る',()=>{rememberPosition();detail(id);}));
+ p.append(modes,controls,viewport);
  function render(){
+  for(const [mode,button] of modeButtons)button.setAttribute('aria-pressed',String(mode===state.mode));
   grid.replaceChildren();
   const generationRow=(label,group)=>{
    grid.append(E('h3',label));
    const row=E('div',undefined,'generation');
    for(const horse of group){
-    const node=B(horse.馬名,()=>detail(horse.id,()=>tree(id)),'node');
+    const node=B(horse.馬名,()=>{
+     rememberPosition();
+     detail(horse.id,()=>tree(id));
+    },horse.id===id?'node pedigree-subject':'node');
     node.append(E('small',`${horse.世代数||'?'}代 ${horse.強さコメント||''}`));
     const parentNames=[['父',horse.父],['母',horse.母]].filter(([,parent])=>byId.has(parent))
      .map(([role,parent])=>role+' '+byId.get(parent).馬名);
@@ -280,21 +333,24 @@ function tree(id){
    }
    grid.append(row);
   };
-  if(state.up<ancestors.length)grid.append(B(
-   `さらに祖先を表示（${ancestors.length-state.up}世代）`,()=>{state.up+=3;render();}));
-  if(!ancestors.length)grid.append(note('登録済みの祖先なし'));
-  for(let i=Math.min(state.up,ancestors.length)-1;i>=0;i--)generationRow(`祖先 ${i+1}世代前`,ancestors[i]);
+  if(state.mode!=='descendants'){
+   if(state.up<ancestors.length)grid.append(B(
+    `さらに祖先を表示（${ancestors.length-state.up}世代）`,()=>{state.up+=3;render();}));
+   if(!ancestors.length)grid.append(note('登録済みの祖先なし'));
+   for(let i=Math.min(state.up,ancestors.length)-1;i>=0;i--)generationRow(`祖先 ${i+1}世代前`,ancestors[i]);
+  }
   generationRow('対象馬',[h]);
-  for(let i=0;i<Math.min(state.down,descendants.length);i++)generationRow(i===0?'産駒':`子孫 ${i+1}世代後`,descendants[i]);
-  if(!descendants.length)grid.append(note('登録済みの子孫なし'));
-  if(state.down<descendants.length)grid.append(B(
-   `さらに子孫を表示（${descendants.length-state.down}世代）`,()=>{state.down+=3;render();}));
+  if(state.mode!=='ancestors'){
+   for(let i=0;i<Math.min(state.down,descendants.length);i++)generationRow(i===0?'産駒':`子孫 ${i+1}世代後`,descendants[i]);
+   if(!descendants.length)grid.append(note('登録済みの子孫なし'));
+   if(state.down<descendants.length)grid.append(B(
+    `さらに子孫を表示（${descendants.length-state.down}世代）`,()=>{state.down+=3;render();}));
+  }
  }
  zoom(0);
  render();
  root.append(p);
- viewport.scrollLeft=state.left;
- viewport.scrollTop=state.top;
+ restorePosition();
 }
 const backupRecordKey=who=>`sh4-last-backup-v1:${who}`;
 const backupInterval=30*24*60*60*1000;
