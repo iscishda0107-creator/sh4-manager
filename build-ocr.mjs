@@ -39,7 +39,7 @@ await writeFile(output + '/assets/' + extendedEntry,
 await writeFile(
   output + '/profiled-worker.mjs',
   `import ${JSON.stringify('./assets/' + extendedEntry)};
-import { createModelCache } from '../ocr-model-cache.mjs?v=2';
+import { createModelCache } from '../ocr-model-cache.mjs?v=3';
 
 const modelCache = createModelCache(new URL('../', self.location.href), self, ${JSON.stringify(wasmVersion)});
 self.fetch = modelCache.fetch;

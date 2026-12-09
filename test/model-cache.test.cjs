@@ -116,3 +116,30 @@ test('WASM reuses a matching runtime version with the streaming compiler media t
   assert.equal(stored.size,1);
   assert.equal(stored.get(wasmURL.href).headers.get('x-sh4-model-version'),version2);
 });
+
+test('WASM can compile while the cache is still writing its copy', { timeout: 2000 }, async () => {
+  const { createModelCache } = await import('../site/ocr-model-cache.mjs');
+  const { environment, cache } = fixture();
+  const wasm = new Uint8Array([0,97,115,109,1,0,0,0]);
+  const wasmURL = new URL('vendor/ort-wasm-simd-threaded.jsep.wasm',base);
+  const release = Promise.withResolvers();
+  const saved = Promise.withResolvers();
+  environment.fetch = async input => {
+    const response = new Response(wasm,{headers:{'content-type':'application/wasm'}});
+    Object.defineProperty(response,'url',{value:String(input)});
+    return response;
+  };
+  cache.put = async (url,response) => {
+    await release.promise;
+    saved.resolve(new Uint8Array(await response.arrayBuffer()));
+  };
+  const worker=createModelCache(base,environment,'a'.repeat(64));
+  try {
+    const { instance } = await WebAssembly.instantiateStreaming(worker.fetch(wasmURL));
+    assert.ok(instance instanceof WebAssembly.Instance);
+    assert.equal(worker.runtime[0].write,'pending');
+  } finally {
+    release.resolve();
+  }
+  assert.deepEqual(await saved.promise,wasm);
+});

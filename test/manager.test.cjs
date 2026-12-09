@@ -18,6 +18,17 @@ test('OCR updates only populated fields and cannot overwrite parent links or str
   assert.equal(existing.馬体重, '');
 });
 
+test('OCR only accepts complete running style names', () => {
+  assert.equal(model.ocrRunningStyle('脚 ディープま'),'');
+  assert.equal(model.ocrRunningStyle('脚質'),'');
+  assert.equal(model.ocrRunningStyle('別項目 先行値'),'');
+  assert.equal(model.ocrRunningStyle('脚 質：ディープまくり'),'ディープまくり');
+  assert.equal(model.ocrRunningStyle('脚 直線一気'),'直線一気');
+  assert.equal(model.ocrRunningStyle('自在'),'自在');
+  const horse={...model.blank(),脚質:'逃げ'};
+  assert.equal(model.fromOCR({情報:{脚質:model.ocrRunningStyle('脚 ディープま')}},horse).脚質,'逃げ');
+});
+
 test('new foal retires its parent and cannot introduce an ancestry cycle', () => {
   const sire = { ...model.blank(), id: 'sire', 馬名: '父馬', 性別: '牡' };
   const foal = { ...model.blank(), id: 'foal', 馬名: '仔馬', 性別: '牡', 父: sire.id };

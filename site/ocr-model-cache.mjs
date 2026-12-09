@@ -71,26 +71,29 @@ export function createModelCache(base, environment = globalThis, wasmVersion) {
     if (cache && response.status === 200 && response.url === versioned.href &&
       !contentType.includes('text/html') && (!wasm || contentType.startsWith('application/wasm')) &&
       await (capacity ??= hasCapacity())) {
-      async function readAndStore(read) {
-        const buffer = await read();
+      async function store(body) {
         try {
           const headers = { [versionHeader]: revision };
           if (wasm) headers['content-type'] = contentType;
-          await cache.put(url, new Response(buffer, { headers }));
+          await cache.put(url, new Response(body(), { headers }));
           entry.write = 'stored';
         } catch {
           entry.write = 'unavailable';
         }
-        return buffer;
       }
-      const read = response.arrayBuffer.bind(response);
-      // ONNX Runtime uses instantiateStreaming, which consumes the response
-      // directly. Keep the required WASM media type when returning the bytes.
-      if (wasm) return new Response(await readAndStore(read), {
-        headers: { 'content-type': contentType },
-      });
-      // The OCR SDK already reads each model as a buffer.
-      response.arrayBuffer = () => readAndStore(read);
+      if (wasm) {
+        // Let ONNX Runtime compile the download stream while Cache Storage writes its copy.
+        entry.write = 'pending';
+        void store(() => response.clone().body);
+      } else {
+        // The OCR SDK already reads each model as a buffer.
+        const read = response.arrayBuffer.bind(response);
+        response.arrayBuffer = async () => {
+          const buffer = await read();
+          await store(() => buffer);
+          return buffer;
+        };
+      }
     }
     return response;
   }

@@ -62,7 +62,7 @@ async function create(version,onResult=()=>{},onInitialization=()=>{},options={}
  let disposed=false;
  let fastDetection=false, directRegions=null, fallbackReason='';
  async function launch(backend,from){
-  const worker=new Worker(new URL('vendor/profiled-worker.mjs?v=4',base),{type:'module'});
+  const worker=new Worker(new URL('vendor/profiled-worker.mjs?v=5',base),{type:'module'});
   let instance;
   try {
    instance=await PaddleOCR.create({
