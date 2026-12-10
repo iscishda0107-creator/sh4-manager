@@ -11,7 +11,8 @@ const listModes={
 };
 const listStateKey=keys.legacyHorses+':list-view';
 const listStates=Object.fromEntries(Object.keys(listModes).map(key=>[key,{query:'',sort:'updated',top:0}]));
-let view='',unsavedEdit=null;
+const reviewIds=new WeakMap(), editEntries=new Map();
+let view='',unsavedEdit=null,captureView=null,treeViewer=null,pendingRaw=null;
 try{
  const saved=JSON.parse(sessionStorage.getItem(listStateKey));
  for(const [key,state] of Object.entries(listStates)){
@@ -29,16 +30,20 @@ function rememberList(){
 function canLeaveEdit(){
  return !unsavedEdit?.()||confirm('未保存の編集内容があります。破棄して移動しますか？');
 }
+const viewHistory=SH4ViewHistory.create({capture:()=>captureView?.()??null,render:renderHistory,canLeave:canLeaveEdit});
 window.addEventListener('beforeunload',event=>{
  if(!unsavedEdit?.())return;
  event.preventDefault();
  event.returnValue='';
 });
 window.addEventListener('pagehide',rememberList);
-function startView(next,major,title){
+function startView(next,major,title,route={kind:next},hash='settings'){
+ viewHistory.visit(route,'#'+hash);
  rememberList();
+ closeViewer();
  view=next;
  unsavedEdit=null;
+ captureView=null;
  chrome.select(major);
  chrome.setTitle(title);
  root.replaceChildren();
@@ -48,9 +53,6 @@ function parentLinks(...links){
  const box=E('div',undefined,'page-parent');
  for(const [label,target] of links)box.append(B(label,target));
  return box;
-}
-function routeMajor(key){
- if(location.hash!=='#'+key)history.replaceState(null,'','#'+key);
 }
 const chrome=SH4Nav.mount({active:'top',title:'トップページ',onSelect(key,event){
  if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
@@ -104,16 +106,17 @@ function persist(next,acceptLegacyChange=false){
  horses=next;
  storageConflict=false;
 }
-function takePending(){try{pending=JSON.parse(sessionStorage.getItem(keys.draft)||'[]');if(!Array.isArray(pending))pending=[];}catch{pending=[];}}
-function savePending(){try{sessionStorage.setItem(keys.draft,JSON.stringify(pending));}catch{say('認識候補の一時保存に失敗しました',true);}}
+function takePending(){try{pendingRaw=sessionStorage.getItem(keys.draft);pending=JSON.parse(pendingRaw||'[]');if(!Array.isArray(pending))pending=[];}catch{pending=[];}}
+function savePending(){try{const raw=JSON.stringify(pending);sessionStorage.setItem(keys.draft,raw);pendingRaw=raw;}catch{say('認識候補の一時保存に失敗しました',true);}}
 function field(label,value,options,change,wide=false,multi=false){let l=E('label',label,wide?'wide':undefined),i=E(options?'select':multi?'textarea':'input');if(options){for(const o of options){let a=E('option',typeof o==='string'?o||'未指定':o.label);a.value=typeof o==='string'?o:o.value;i.append(a);}if(value&&!Array.from(i.options).some(o=>o.value===value)){let a=E('option',value+'（要確認）');a.value=value;i.append(a);}}i.value=value??'';i.oninput=()=>change(i.value);l.append(i);return l;}
 function nameOf(id){return horses.find(h=>h.id===id)?.馬名||'未登録';}
-function home(destination=tab){
- routeMajor(destination);
- if(migration){tab=destination;showMigration();return;}
+function home(destination=tab,previous){
+ if(migration){showMigration(destination);return;}
  const state=listStates[destination],mode=listModes[destination];
- startView('list',mode.major,mode.title);
+ startView('list',mode.major,mode.title,{kind:'list',tab:destination},destination);
+ if(previous)Object.assign(state,previous);
  tab=destination;
+ captureView=()=>({...state,top:window.scrollY});
  current=null;
  const actions=E('div',undefined,'row');
  actions.append(B('＋ 手入力で登録',()=>edit(M.blank())));
@@ -156,9 +159,8 @@ function latestHorses(){
  }).filter(({time})=>Number.isFinite(time)).sort((a,b)=>b.time-a.time).slice(0,2);
 }
 function dashboard(){
- routeMajor('top');
- if(migration){showMigration();return;}
- startView('top','top','トップページ');
+ if(migration){showMigration('top');return;}
+ startView('top','top','トップページ',{kind:'top'},'top');
  const page=E('div',undefined,'dashboard');
  const stable=dashboardSection('厩舎情報','STABLE DATA'), stats=E('div',undefined,'dashboard-grid');
  for(const [key,label,icon] of [
@@ -233,7 +235,6 @@ function dashboard(){
  refreshBackupReminder();
 }
 function settings(){
- routeMajor('settings');
  startView('settings','settings','設定');
  const p=panel(), actions=E('div',undefined,'row'), guide=E('a','利用ガイド','action');
  guide.href='about.html';
@@ -274,7 +275,7 @@ function sampleSettings(){
     persist([...horses,...batch.horses]);
     const showReference=()=>detail(batch.reference.id);
     result.replaceChildren(E('p',`${count}頭を追加しました。登録馬は合計${horses.length}頭です。`),
-     B('追加した基準馬の系統樹を開く',()=>tree(batch.reference.id,showReference)),
+     B('追加した基準馬の系統樹を開く',()=>tree(batch.reference.id)),
      B('追加した基準馬の詳細を開く',showReference));
    }catch(e){say('追加失敗：'+e.message,true);}
   },'primary'),result);
@@ -378,11 +379,13 @@ function addDemoHorses(){
  const returnTo=view==='top'?dashboard:()=>home();
  try{persist(sample);returnTo();say('開発版にサンプル馬を登録しました。');}catch(error){say(error.message,true);}
 }
-function review(i){
+function review(i,previous,destination=tab){
  const c=pending[i];
  if(!c)return;
- startView('review',listModes[tab].major,'認識候補');
- const p=panel(),preview=E('div'),resolution=E('div'),choices=new Map();
+ if(!reviewIds.has(c))reviewIds.set(c,crypto.randomUUID());
+ startView('review',listModes[destination].major,'認識候補',{kind:'review',id:reviewIds.get(c),tab:destination},destination);
+ tab=destination;
+ const p=panel(),preview=E('div'),resolution=E('div'),choices=new Map(previous?.choices);
  const candidate=()=>M.chooseOcrValues(c,choices);
  p.append(E('h2',c.馬名||'認識候補'));
  if(c.画面区分)p.append(note(`取り込み元の画面　${c.画面区分}`));
@@ -397,7 +400,7 @@ function review(i){
   const options=[{value:'',label:'反映しない'},...候補.map(({値,出典},j)=>({
    value:String(j),label:`${j+1}. ${項目==='戦績'?出典.join('・'):値||'なし'}`,
   }))];
-  resolution.append(field(項目,'',options,value=>{
+  resolution.append(field(項目,String(choices.get(項目)??''),options,value=>{
    if(value==='')choices.delete(項目);
    else choices.set(項目,Number(value));
    renderPreview();
@@ -427,7 +430,7 @@ function review(i){
  }
  let newRecord='new';
  while(horses.some(h=>h.id===newRecord))newRecord+='-';
- let target=sameName?'':newRecord;
+ let target=previous?.target??(sameName?'':newRecord);
  let confirmMismatch;
  const proceed=B('内容を確認する',()=>{
   const selected=candidate();
@@ -468,6 +471,7 @@ function review(i){
   preview.append(E('h3','OCRによる変更候補'),diff);
  }
  const options=[{value:'',label:'登録先を選択'},{value:newRecord,label:'新しい馬として登録'},...matches,...others];
+ if(!options.some(option=>option.value===target))target='';
  const targetField=field('登録先',target,options,v=>{target=v;renderPreview();});
  targetField.lastElementChild.setAttribute('aria-label','登録先');
  p.append(targetField,resolution,preview);
@@ -475,6 +479,8 @@ function review(i){
  p.append(proceed);
  renderPreview();
  root.append(p,parentLinks([listModes[tab].title+'へ',()=>home()]));
+ captureView=()=>({choices:[...choices],target,top:window.scrollY});
+ restoreScroll(previous?.top);
 }
 function breedingEditor(horse){
  const {byId,offspring}=M.breedingGraph(horses);
@@ -545,11 +551,14 @@ function breedingEditor(horse){
  render();
  return form;
 }
-function edit(record,idx=null,warnings=[]){
+function edit(record,idx=null,warnings=[],route){
  const h=JSON.parse(JSON.stringify(record));
  h.id=h.id||crypto.randomUUID();
  const orig=horses.find(x=>x.id===h.id), isNew=!orig;
- startView('edit',h.状態==='殿堂馬'?'hall':'active',isNew?'新規登録':'馬情報編集');
+ route??={kind:'edit',id:h.id,tab,draft:crypto.randomUUID(),existing:!isNew,ocr:idx!==null};
+ startView('edit',h.状態==='殿堂馬'?'hall':'active',isNew?'新規登録':'馬情報編集',route,route.tab);
+ tab=route.tab;
+ if(idx!==null&&!editEntries.has(route.draft))editEntries.set(route.draft,{record,source:pending[idx],warnings});
  const p=panel(), feedback=E('p',undefined,'edit-feedback'), inputs=new Map();
  p.classList.add('horse-editor');
  feedback.setAttribute('role','status');
@@ -809,55 +818,73 @@ function horseAptitude(horse){
   E('h3','特性'),E('p',horse.特性||'未登録','multiline'));
  return view;
 }
-function detail(id,backToTree,recentlySaved=false,selectedTab=0,scroll=0){
+function restoreScroll(top){
+ if(Number.isFinite(top)&&top>0)window.scrollTo(0,top);
+}
+function detail(id,backToTree=null,recentlySaved=false,previous,destination=tab){
  const horse=horses.find(item=>item.id===id);
- if(!horse){home();return;}
+ if(!horse){home(destination);return;}
  current=id;
  const category=horse.状態==='殿堂馬'?'hall':'active';
- startView('detail',category,category==='hall'?'殿堂馬詳細':'現役馬詳細');
+ const hadViewer=Boolean(treeViewer);
+ startView('detail',category,category==='hall'?'殿堂馬詳細':'現役馬詳細',
+  {kind:'detail',id,backToTree,recentlySaved,tab:destination},destination);
+ tab=destination;
  const actions=E('div',undefined,'row detail-actions'), profile=horseHeader(horse);
- const openTree=B('系統樹',()=>{
-  const scrollBefore=window.scrollY;
-  tree(id,()=>{
-   if(profile.isConnected){openTree.focus({preventScroll:true});return;}
-   detail(id,backToTree,recentlySaved,selectedTab,scrollBefore);
-   root.querySelector('.detail-actions [data-tree-toggle]')?.focus({preventScroll:true});
-  });
- });
+ const openTree=B('系統樹',()=>tree(id,{id,tab:destination,selectedTab,top:window.scrollY,recentlySaved},true));
  openTree.dataset.treeToggle='';
  actions.append(B('編集',()=>edit(horse),'primary'),openTree);
- if(backToTree)actions.append(B('元の系統樹へ',backToTree));
+ if(backToTree)actions.append(B('元の系統樹へ',()=>tree(backToTree.id,backToTree.origin)));
  if(recentlySaved)actions.append(B('バックアップを開く',backup));
  profile.append(actions);
  const tabs=E('div',undefined,'tabs detail-tabs'),content=E('div');
  tabs.setAttribute('role','group');
  tabs.setAttribute('aria-label','所有馬詳細の表示項目');
  const options=[['戦績',horseStats],['タイトル',horseTitles],['適性',horseAptitude]];
+ let selectedTab=0;
  function show(index){
   selectedTab=index;
   [...tabs.children].forEach((button,i)=>button.setAttribute('aria-pressed',String(i===index)));
   content.replaceChildren(options[index][1](horse));
  }
  options.forEach(([label],index)=>tabs.append(B(label,()=>show(index))));
- show(selectedTab);
+ show(options[previous?.selectedTab]?previous.selectedTab:0);
  root.append(profile,tabs,content,parentLinks([listModes[category].title+'へ',()=>home(category)],
   [listModes.all.title+'へ',()=>home('all')]));
- if(scroll)window.scrollTo(0,scroll);
+ captureView=()=>({selectedTab,top:window.scrollY});
+ restoreScroll(previous?.top);
+ if(hadViewer)openTree.focus({preventScroll:true});
 }
-function tree(id,returnToDetail){
- if(!horses.some(horse=>horse.id===id))return;
- SH4PedigreeViewer.open({
+function closeViewer(){
+ if(!treeViewer)return;
+ treeViews.set(treeViewer.id,treeViewer.handle.getCamera());
+ treeViewer.handle.dismiss();
+ treeViewer=null;
+}
+function tree(id,origin={id,tab},closeWithBack=false,previous,destination=tab){
+ const showOrigin=()=>detail(origin.id,null,origin.recentlySaved,origin,origin.tab);
+ if(!horses.some(horse=>horse.id===id)){showOrigin();return;}
+ viewHistory.visit({kind:'tree',id,origin,closeWithBack,tab:destination},location.hash);
+ rememberList();
+ closeViewer();
+ view='tree';
+ tab=destination;
+ unsavedEdit=null;
+ const handle=SH4PedigreeViewer.open({
   layout:SH4PedigreeLayout.layout(horses,id,{width:window.innerWidth,height:window.innerHeight}),
-  camera:treeViews.get(id),
+  camera:previous?.camera??treeViews.get(id),
   onClose:camera=>{
    treeViews.set(id,camera);
-   returnToDetail();
+   if(closeWithBack)history.back();
+   else showOrigin();
   },
   onHorse:(horseId,camera)=>{
    treeViews.set(id,camera);
-   detail(horseId,()=>tree(id,returnToDetail));
+   detail(horseId,{id,origin});
   },
  });
+ treeViewer={id,handle};
+ captureView=()=>({camera:handle.getCamera()});
 }
 async function inheritLegacy(source){
  M.copyLegacyRecords(localStorage,source);
@@ -872,10 +899,11 @@ async function inheritLegacy(source){
  }catch{}
  await load();
 }
-function showMigration(){
- const fromTop=location.hash==='#top';
+function showMigration(destination='top'){
+ const fromTop=destination==='top';
  const returnTo=fromTop?dashboard:()=>home();
- startView('migration',fromTop?'top':listModes[tab].major,'旧版データの引き継ぎ');
+ startView('migration',fromTop?'top':listModes[destination].major,'旧版データの引き継ぎ',{kind:'migration',destination},destination);
+ if(!fromTop)tab=destination;
  const p=panel();
  p.append(note('このブラウザで使うデータを選んでください。元のデータは残ります。'));
  for(const source of migration){
@@ -905,6 +933,38 @@ function showMigration(){
  p.append(B('バックアップを開く',backup));
  root.append(p,parentLinks(['設定へ',settings]));
 }
+function renderHistory(route,previous){
+ const destination=Object.hasOwn(listModes,route?.tab)?route.tab:tab;
+ const pages={settings,sample:sampleSettings,reset:resetSettings,updates:versionHistory,backup};
+ if(Object.hasOwn(pages,route?.kind))return pages[route.kind]();
+ switch(route?.kind){
+ case 'top':return dashboard();
+ case 'list':return home(destination,previous);
+ case 'detail':return detail(route.id,route.backToTree,route.recentlySaved,previous,destination);
+ case 'tree':return tree(route.id,route.origin,route.closeWithBack,previous,destination);
+ case 'migration':return route.destination==='top'?dashboard():home(route.destination);
+ case 'review':{
+  const index=pending.findIndex(candidate=>reviewIds.get(candidate)===route.id);
+  return index<0?home(destination):review(index,previous,destination);
+ }
+ case 'edit':{
+  const horse=horses.find(item=>item.id===route.id);
+  if(route.ocr){
+   const entry=editEntries.get(route.draft);
+   const index=entry?pending.indexOf(entry.source):-1;
+   if(index>=0)return edit(entry.record,index,entry.warnings,route);
+   return horse?detail(horse.id,null,false,undefined,destination):home(destination);
+  }
+  if(route.existing&&!horse)return home(destination);
+  return edit(horse??{...M.blank(),id:route.id},null,[],route);
+ }
+ default:{
+  const requested=location.hash.slice(1);
+  if(requested==='settings')return settings();
+  return Object.hasOwn(listModes,requested)?home(requested):dashboard();
+ }
+ }
+}
 async function start(){
  await load();
  if(storageOK&&loadedRaw===null&&loadedLegacyRaw===null){
@@ -920,10 +980,7 @@ async function start(){
   }catch(e){say('引き継ぎ失敗：'+e.message,true);}
  }
  takePending();
- const requested=location.hash.slice(1);
- if(requested==='settings')settings();
- else if(Object.hasOwn(listModes,requested))home(requested);
- else dashboard();
+ viewHistory.start();
 }
 const backupInterval=30*24*60*60*1000;
 const backupSnapshotKey=keys.backupSnapshot;
@@ -1029,7 +1086,6 @@ function legacyExports(){
  return archives;
 }
 function backup(){
- routeMajor('settings');
  startView('backup','settings','バックアップ・復元');
  const p=panel(), recent=note('');
  function showDate(){
@@ -1151,6 +1207,15 @@ function backup(){
 
 window.addEventListener('storage',event=>{
  if([keys.horses,keys.legacyHorses,keys.backupDate,backupSnapshotKey].includes(event.key))refreshBackupReminder();
+});
+window.addEventListener('pageshow',async event=>{
+ if(!event.persisted||unsavedEdit?.())return;
+ const changed=localStorage.getItem(keys.horses)!==loadedRaw||localStorage.getItem(keys.legacyHorses)!==loadedLegacyRaw;
+ const newPending=sessionStorage.getItem(keys.draft)!==pendingRaw;
+ if(!changed&&!newPending)return;
+ if(changed)await load();
+ if(newPending)takePending();
+ viewHistory.refresh();
 });
 start();
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});

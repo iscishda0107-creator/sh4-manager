@@ -353,6 +353,7 @@
    event.preventDefault();
    pan(...direction);
   };
+  return {getCamera:()=>({...camera}),dismiss:()=>finish(()=>{})};
  }
  root.SH4PedigreeViewer={open};
 })(globalThis);

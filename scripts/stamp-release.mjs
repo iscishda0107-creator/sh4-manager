@@ -15,6 +15,6 @@ await writeFile(releasePath, source.replace(metadataLine, () => 'const metadata=
 for (const page of ['index.html','import.html','about.html','sw.js']) {
   const path = 'site/' + page;
   const html = await readFile(path, 'utf8');
-  if (!html.includes('release.js?v=7')) throw new Error('Expected a versioned release script in ' + path);
-  await writeFile(path, html.replaceAll('release.js?v=7', 'release.js?v=' + tag));
+  if (!html.includes('release.js?v=8')) throw new Error('Expected a versioned release script in ' + path);
+  await writeFile(path, html.replaceAll('release.js?v=8', 'release.js?v=' + tag));
 }
