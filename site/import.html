@@ -15,7 +15,15 @@ button[hidden]{display:none}
 .original-scroll[data-zoomed] img{width:200%}
 .precision-review{margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:10px;overflow-wrap:anywhere}
 .precision-review li{white-space:pre-line}
-</style></head><body><main><div class="tag">UNOFFICIAL • SH4 IMPORT v01</div><a href="index.html" style="color:var(--accent)">← 所有馬管理に戻る</a><h1>スクショ取り込み</h1><p class="muted">画像から所有馬の登録候補を抽出し、確認した候補を管理画面へ渡します。</p><section><h2>01　スクリーンショット</h2><input id="files" type="file" accept="image/*" multiple><label class="pick" for="files">＋ 画像を選択（複数可）</label><div id="queue" class="empty">画像を選んでください</div><p><small>画面種類は自動判定。必要なら画像ごとに指定できます。標準モードは大きなOCR用画像のサイズを抑え、短時間の打ち切りや同一領域の自動再試行を行いません。読み取りが不十分な場合は精密モードを選べます。画像は元のサイズ推奨。</small></p><label class="field">認識エンジン<select id="engine"><option value="medium" selected>PP-OCRv6 medium（RapidAIモデル・端末内）</option><option value="tesseract">Tesseract（補助用）</option></select></label><p class="muted"><small>認識はブラウザ内で行います。初回はモデルと実行ライブラリを取得します（圧縮前で約176MB）。画像は外部OCRサービスに送信しません。</small></p><label class="field">認識モード<select id="mode"><option value="fast">標準（大きい領域の文字検出を高速化）</option><option value="precision">精密（従来画質・不足項目補完）</option></select></label><label><input id="reuse" type="checkbox"> 同じ画像の認識結果を再利用（このページ内のみ）</label><div class="actions"><button class="primary" id="retry" disabled hidden>未処理・失敗分だけ再試行</button><button class="primary" id="start" disabled>認識を開始</button><button id="stop" disabled>中止</button><button id="clear">クリア</button></div><progress id="progress" max="100" value="0"></progress><p id="status" role="status" aria-live="polite">待機中</p><p class="muted"><small>HTTPSの静的ホスティングに配置して利用します。自宅PCや課金設定は不要。モデルの取得や認識には通信・端末メモリが必要です。読み込みエラー時は結果を確認してください。</small></p></section><section><h2>02　認識結果</h2><p class="muted">空欄は未認識。結果は編集できます。馬名のない画面は対象馬名を手入力してください。馬名が完全一致する候補は統合プレビューで確認できます。同名馬・矛盾は確認してください。</p><div id="merged"></div><div id="results"><div class="empty">結果はここに表示されます</div></div><div class="actions"><button class="primary" id="transfer" disabled>確認候補を管理画面へ</button><button id="export" disabled>検証結果をJSON保存</button><button id="copy" disabled>結果をコピー</button></div></section><footer>非公式・個人用試作版。セガの公式サービスとは無関係です。OCRモデルはRapidAIのPP-OCRv6 medium。ブラウザでの実行にはPaddleOCR.jsを使用します。</footer></main>
+.run-timing:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0 12px}
+.run-timing div{padding:6px;border:1px solid var(--line);border-radius:8px;text-align:center}
+.run-timing dt{font-size:12px;color:var(--muted)}
+.run-timing dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+</style></head><body><main><div class="tag">UNOFFICIAL • SH4 IMPORT v01</div><a href="index.html" style="color:var(--accent)">← 所有馬管理に戻る</a><h1>スクショ取り込み</h1><p class="muted">画像から所有馬の登録候補を抽出し、確認した候補を管理画面へ渡します。</p><section><h2>01　スクリーンショット</h2><input id="files" type="file" accept="image/*" multiple><label class="pick" for="files">＋ 画像を選択（複数可）</label><div id="queue" class="empty">画像を選んでください</div><p><small>画面種類は自動判定。必要なら画像ごとに指定できます。標準モードは大きなOCR用画像のサイズを抑え、短時間の打ち切りや同一領域の自動再試行を行いません。読み取りが不十分な場合は精密モードを選べます。画像は元のサイズ推奨。</small></p><label class="field">認識エンジン<select id="engine"><option value="medium" selected>PP-OCRv6 medium（RapidAIモデル・端末内）</option><option value="tesseract">Tesseract（補助用）</option></select></label><p class="muted"><small>認識はブラウザ内で行います。初回はモデルと実行ライブラリを取得します（圧縮前で約176MB）。画像は外部OCRサービスに送信しません。</small></p><label class="field">認識モード<select id="mode"><option value="fast">標準（大きい領域の文字検出を高速化）</option><option value="precision">精密（従来画質・不足項目補完）</option></select></label><label><input id="reuse" type="checkbox"> 同じ画像の認識結果を再利用（このページ内のみ）</label><div class="actions"><button class="primary" id="retry" disabled hidden>未処理・失敗分だけ再試行</button><button class="primary" id="start" disabled>認識を開始</button><button id="stop" disabled>中止</button><button id="clear">クリア</button></div><progress id="progress" max="100" value="0"></progress><p id="status" role="status" aria-live="polite">待機中</p><dl id="run-timing" class="run-timing" aria-label="今回の処理時間" hidden>
+ <div><dt>全体</dt><dd id="run-elapsed"></dd></div>
+ <div><dt>初期化</dt><dd id="run-initialization"></dd></div>
+ <div><dt>画像処理など</dt><dd id="run-processing"></dd></div>
+</dl><p class="muted"><small>HTTPSの静的ホスティングに配置して利用します。自宅PCや課金設定は不要。モデルの取得や認識には通信・端末メモリが必要です。読み込みエラー時は結果を確認してください。</small></p></section><section><h2>02　認識結果</h2><p class="muted">空欄は未認識。結果は編集できます。馬名のない画面は対象馬名を手入力してください。馬名が完全一致する候補は統合プレビューで確認できます。同名馬・矛盾は確認してください。</p><div id="merged"></div><div id="results"><div class="empty">結果はここに表示されます</div></div><div class="actions"><button class="primary" id="transfer" disabled>確認候補を管理画面へ</button><button id="export" disabled>検証結果をJSON保存</button><button id="copy" disabled>結果をコピー</button></div></section><footer>非公式・個人用試作版。セガの公式サービスとは無関係です。OCRモデルはRapidAIのPP-OCRv6 medium。ブラウザでの実行にはPaddleOCR.jsを使用します。</footer></main>
 <dialog id="original-viewer" class="original-viewer" aria-labelledby="original-title" aria-describedby="original-filename">
  <h2 id="original-title">元画像</h2>
  <p id="original-filename" class="muted original-filename"></p>
@@ -71,7 +79,7 @@ $('files').onchange=e=>{
 };
 $('clear').onclick=()=>{
  if(results.some(hasEditedResult)&&!confirm('選んだ画像、取り込み候補、手入力した修正や補完した値を消しますか？'))return;
- const previous=[...queue,...results];queue=[];results=[];releaseUnusedImages(previous);renderQueue();renderResults();$('progress').value=0;$('status').textContent='待機中';
+ const previous=[...queue,...results];queue=[];results=[];runStats=null;releaseUnusedImages(previous);renderQueue();renderResults();renderRunTiming();$('progress').value=0;$('status').textContent='待機中';
 };
 $('stop').onclick=()=>{cancelled=true;controller?.abort();$('status').textContent='中止しています';};
 function check(){if(cancelled)throw Error('中止しました');}
@@ -633,6 +641,14 @@ function renderResults(){const root=$('results');root.replaceChildren();renderMe
 function imageElapsedMs(start){
  return Math.max(0,performance.now()-start-(imageProfile.stages.modelWaitMs??0));
 }
+function renderRunTiming(){
+ const timing=$('run-timing');
+ timing.hidden=runStats?.elapsedSeconds==null;
+ if(timing.hidden)return;
+ $('run-elapsed').textContent=runStats.elapsedSeconds.toFixed(2)+'秒';
+ $('run-initialization').textContent=runStats.initializationSeconds.toFixed(2)+'秒';
+ $('run-processing').textContent=runStats.processingSeconds.toFixed(2)+'秒';
+}
 async function runRecognition(items,retry,reviewPrevious){
  if(busy||!items.length)return;
  busy=true;
@@ -666,6 +682,7 @@ async function runRecognition(items,retry,reviewPrevious){
  modelPreparation=null;
  runStats={initializationSeconds:0,elapsedSeconds:null,ocrCalls:0,workerReused:!!controller?.worker,
   engine,mode,retry,requestedImages:items.length,workerRestarts:0,timeouts:0,cacheHits:0,failedImages:0};
+ renderRunTiming();
  if(reviewPrevious)runStats.reviewedResultIndex=positions.get(reviewPrevious.url)+1;
  let completed=false;
  try{
@@ -723,14 +740,15 @@ async function runRecognition(items,retry,reviewPrevious){
   $('progress').value=100;
   completed=true;
   const failure=runStats.failedImages?` / 失敗 ${runStats.failedImages}枚`:'';
-  $('status').textContent=`完了：${processed.length}枚・${((performance.now()-start)/1000).toFixed(2)}秒（OCR ${ocrCalls}回 / 時間制限 ${runStats.timeouts}回 / 再利用 ${runStats.cacheHits}枚${failure}）`;
+  $('status').textContent=`完了：${processed.length}枚（OCR ${ocrCalls}回 / 時間制限 ${runStats.timeouts}回 / 再利用 ${runStats.cacheHits}枚${failure}）`;
  }catch(e){
   $('status').textContent='停止：'+e.message;
   if(reviewPrevious){
    runStats.reviewOutcome='stopped';
    precisionReviews.set(reviewPrevious,{message:'再認識を中止したため、前の候補を保持しました。'});
   }
-  if(!results.length)results.push({file:'初期化・処理エラー',type:'other',entries:[],raw:'',notes:[String(e?.stack||e?.message||e)]});
+  if(!results.length)results.push({file:cancelled?'取り込みを中止':'初期化・処理エラー',type:'other',entries:[],
+   raw:String(e?.stack||''),notes:[String(e?.message||e)]});
  }finally{
   headerCache=null;
   modelPreparation=null;
@@ -739,6 +757,8 @@ async function runRecognition(items,retry,reviewPrevious){
   runStats.ocrCalls=ocrCalls;
   runStats.resultIndices=reviewPrevious?[]:processed.map(r=>positions.get(r.url)+1);
   runStats.initializationSeconds=+(controller?.takeInitMs()/1000||0).toFixed(2);
+  runStats.processingSeconds=+Math.max(0,runStats.elapsedSeconds-runStats.initializationSeconds).toFixed(2);
+  renderRunTiming();
   busy=false;
   const rt=performance.now();
   renderResults();
@@ -760,7 +780,7 @@ $('start').onclick=()=>{
  return runRecognition(queue,false);
 };
 $('retry').onclick=()=>runRecognition(retryItems(),true);
-function json(){return JSON.stringify({version:'sh4-import-medium-v01',engine,baseline:'v11',pipeline:'v34',timing:runStats,exportedAt:new Date().toISOString(),mergedCandidates:mergeCandidates(),possibleMatches:findSimilar(mergeCandidates()),results:results.map(({url,stylePreview,...r})=>r)},null,2);}
+function json(){return JSON.stringify({version:'sh4-import-medium-v01',engine,baseline:'v11',pipeline:'v35',timing:runStats,exportedAt:new Date().toISOString(),mergedCandidates:mergeCandidates(),possibleMatches:findSimilar(mergeCandidates()),results:results.map(({url,stylePreview,...r})=>r)},null,2);}
 $('transfer').onclick=()=>{try{const candidates=mergeCandidates();if(!candidates.length)throw Error('馬名を確認してください');const key=SH4.storageKeys.draft;const previous=JSON.parse(sessionStorage.getItem(key)||'[]');sessionStorage.setItem(key,JSON.stringify([...previous,...candidates]));location.href='index.html';}catch(e){$('status').textContent='候補を渡せません：'+e.message;}};
 $('export').onclick=()=>{let u=URL.createObjectURL(new Blob([json()],{type:'application/json'})),a=el('a');a.href=u;a.download='SH4_import_medium_v01_'+engine+'_results.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(json());$('status').textContent='結果をコピーしました';}catch{let a=el('textarea');a.value=json();document.body.append(a);a.select();let ok=document.execCommand('copy');a.remove();$('status').textContent=ok?'結果をコピーしました':'コピーできません。JSON保存を使用してください。';}};renderQueue();renderResults();
