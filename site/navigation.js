@@ -32,7 +32,7 @@
  }
  function mount({active,title,onSelect}){
   if(!root.SH4Release.allowed)return null;
-  const header=element('header','app-header'), masthead=element('div','app-masthead');
+  const masthead=element('header','app-masthead'), inner=element('div','app-masthead-inner');
   const mark=element('img','brand-horse');
   mark.src='brand-horse.svg';
   mark.alt='';
@@ -40,13 +40,15 @@
   mark.height=76;
   const brand=element('div','brand-text');
   brand.append(element('span','brand-wordmark','SH4 MANAGER'),element('span','brand-subtitle','育成管理システム'));
-  masthead.append(mark,brand);
+  inner.append(mark,brand);
+  masthead.append(inner);
   const bar=element('div','screen-heading'), heading=element('h1',null,title);
   const version=element('small','screen-version',`${root.SH4Release.label} · Ver.${root.SH4Release.version}`);
   version.id='app-version';
   bar.append(heading,version);
-  header.append(masthead,bar);
-  document.querySelector('main').prepend(header);
+  const main=document.querySelector('main');
+  document.body.prepend(masthead);
+  main.prepend(bar);
 
   const nav=element('nav','main-navigation');
   nav.setAttribute('aria-label','主要ナビゲーション');
