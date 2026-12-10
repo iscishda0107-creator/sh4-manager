@@ -163,19 +163,22 @@ async function batchStrips(strips,directSummary=null){
  });
  return {scores,texts:rows.map(row=>normalize(row.sort((a,b)=>Math.abs(a.y-b.y)>18?a.y-b.y:a.x-b.x).map(w=>w.text).join(' '))),lines:rows.map(row=>{let groups=[];for(const w of [...row].sort((a,b)=>a.y-b.y)){let g=groups.find(g=>Math.abs(g.y-w.y)<=16);if(!g){g={y:w.y,words:[]};groups.push(g);}g.words.push(w);}return groups.map(g=>g.words.sort((a,b)=>a.x-b.x).map(w=>w.text).join(' ')).join('\n');}),raw:normalize(data.text)};
 }
-async function readFields(keys,strips){
+async function readFields(keys,strips,styleLayout){
  if(engine!=='medium'||mode!=='fast'||!headerCache)return batchStrips(strips);
  const images=[],todo=[],cacheable=new Map(),texts=[],lines=[],scores=[];
  const fields=new Set(['name','nameAlt','prize','prizeAlt']);
+ if(styleLayout)fields.add('style');
+ let styleOcrReused=false;
  for(let i=0;i<keys.length;i++){
   const c=strips[i],key=keys[i];
   if(fields.has(key)){
    const bytes=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
-   const tag=`${key}:${c.width}x${c.height}`;
+   const tag=`${key==='style'?key+':'+styleLayout:key}:${c.width}x${c.height}`;
    cacheable.set(key,{bytes,tag});
    const hit=headerCache.get(bytes,tag,'header');
    if(hit){
-    texts[i]=hit.text;lines[i]=hit.line;
+    texts[i]=hit.text;lines[i]=hit.line;scores[i]=hit.score;
+    if(key==='style')styleOcrReused=true;
     if(imageProfile)imageProfile.headerReadsReused=(imageProfile.headerReadsReused??0)+1;
     continue;
    }
@@ -200,7 +203,12 @@ async function readFields(keys,strips){
    }
   }
  }
- return {texts,lines,scores,raw:read.raw};
+ const style=cacheable.get('style'),styleText=readAt('style');
+ if(style&&!styleOcrReused&&!imageProfile?.timeouts.length&&/^(?:脚(?:質)?[:：]?)?$/.test(compact(styleText))){
+  const i=keys.indexOf('style');
+  headerCache.put(style.bytes,style.tag,'header',{text:styleText,line:lines[i],score:scores[i]});
+ }
+ return {texts,lines,scores,styleOcrReused,raw:read.raw};
 }
 function strip(c,x,y,w,h,scale=2){const d=crop(c,x,y,w,h,scale),ctx=d.getContext('2d'),im=ctx.getImageData(0,0,d.width,d.height);let a=im.data;for(let i=0;i<a.length;i+=4){let l=.299*a[i]+.587*a[i+1]+.114*a[i+2];let v=255-l; a[i]=a[i+1]=a[i+2]=Math.max(0,Math.min(255,(v-40)*1.3));}ctx.putImageData(im,0,0);return d;}
 // Extract bright glyphs only, remove cell background and keep all strips aligned.
@@ -265,12 +273,18 @@ function titleAt(b,y){let cy=(b.y1+b.y2)/2-y;let i=titleY.findIndex(v=>Math.abs(
 function identityCompatible(a,b){return ['性別','世代数','毛色'].every(k=>!a[k]||!b[k]||a[k]===b[k]);}
 function findSimilar(groups){let out=[];for(let i=0;i<groups.length;i++)for(let j=i+1;j<groups.length;j++){let a=groups[i],b=groups[j],x=a.情報,y=b.情報;if(!identityCompatible(x,y)||a.馬名===b.馬名)continue;let keys=['性別','世代数','毛色','馬体重'].filter(k=>x[k]&&x[k]===y[k]);let d=distance(a.馬名,b.馬名),prefix=a.馬名.startsWith(b.馬名)||b.馬名.startsWith(a.馬名);if(keys.length>=3&&(d<=1||(d<=2&&Math.min(a.馬名.length,b.馬名.length)>=4)||prefix))out.push({馬名1:a.馬名,馬名2:b.馬名,根拠:[...keys.map(k=>k+'一致'),'馬名の編集距離 '+d],画像1:a.画像,画像2:b.画像});}return out;}
 function neutralNameStrip(c,x,y,w,h){let d=crop(c,x,y,w,h,3),ctx=d.getContext('2d'),im=ctx.getImageData(0,0,d.width,d.height),a=im.data;for(let i=0;i<a.length;i+=4){let hi=Math.max(a[i],a[i+1],a[i+2]),lo=Math.min(a[i],a[i+1],a[i+2]),l=(a[i]+a[i+1]+a[i+2])/3;let v=hi-lo>32?255:Math.max(0,Math.min(255,(205-l)*2.4));a[i]=a[i+1]=a[i+2]=v;}ctx.putImageData(im,0,0);return d;}
-function readRunningStyle(c,region,reading,r,hall){
- if(!region)return '';
+function inspectRunningStyle(c,region){
  const start=performance.now();
  const inspection=SH4RunningStyle.inspect(region,pixels(c));
+ return {inspection,analysisMs:performance.now()-start};
+}
+function readRunningStyle(c,region,reading,r,hall,analysis){
+ if(!region)return '';
+ const {inspection,analysisMs}=analysis??inspectRunningStyle(c,region);
+ const start=performance.now();
  const outcome=SH4RunningStyle.resolve(inspection,reading);
- r.diagnostics.styleRecognition={...outcome,layout:hall?'hall':'owner',analysisMs:+(performance.now()-start).toFixed(2)};
+ r.diagnostics.styleRecognition={...outcome,layout:hall?'hall':'owner',ocrReused:reading.reused===true,
+  analysisMs:+(analysisMs+performance.now()-start).toFixed(2)};
  if(outcome.method==='conflict')r.notes.push(`脚質：画像と文字の候補が一致しません（${outcome.triangleCandidate} ／ ${outcome.textCandidate}、要確認）。`);
  if(outcome.method==='triangle-review')r.notes.push('脚質：三角形の形・色・並びを確定できません。元画像で確認してください（要確認）。');
  if(outcome.method==='text-review')r.notes.push('脚質：読み取った文字から脚質を確定できません。元画像で確認してください（要確認）。');
@@ -398,7 +412,9 @@ if(type==='titles'){
  }
  tailStart=y+1425;
 }
-phase='必要領域を一括認識';let batch=await readFields(keys,strips),v=Object.fromEntries(keys.map((k,i)=>[k,batch.texts[i]||'']));if(special.length){phase=specialKind==='stats'?'戦績の数字認識':'適性の英数字認識';const directSummary=engine==='medium'&&mode==='fast'&&specialKind==='stats'&&special.length===10&&
+const styleAnalysis=regions.style?inspectRunningStyle(c,regions.style):null;
+const styleLayout=styleAnalysis?.inspection.arrow.reason==='matched'?(hall?'hall':'owner'):undefined;
+phase='必要領域を一括認識';let batch=await readFields(keys,strips,styleLayout),v=Object.fromEntries(keys.map((k,i)=>[k,batch.texts[i]||'']));if(special.length){phase=specialKind==='stats'?'戦績の数字認識':'適性の英数字認識';const directSummary=engine==='medium'&&mode==='fast'&&specialKind==='stats'&&special.length===10&&
  /^(?:総合戦績)?\d{1,4}戦\d{1,4}勝$/.test(compact(v.total))?v.total:null;
  let b=await specialBatch(special,specialKind==='stats'?'0123456789-.% ':'SABCDEFG+-',directSummary);
  if(directSummary)r.diagnostics.statRecognition=b.direct?'direct-verified':'detector-fallback';
@@ -423,7 +439,7 @@ phase='必要領域を一括認識';let batch=await readFields(keys,strips),v=Ob
 }
 r.raw=[...keys,...specialKeys].map(k=>`[${k}] ${v[k]}`).join('\n');let basics=basic(v.basic||''),name=nameFrom(v.name||'');let e={馬名:validName(name)?name:'',性別:sexHeader(c,hall,y,scaleY),世代数:basics.世代数,年齢区分:basics.年齢区分,毛色:basics.毛色,馬体重:hall?'':basics.馬体重,獲得賞金:prizeNumber(v.prize||''),状態:hall?'殿堂馬':basics.状態||''};
 const styleIndex=keys.indexOf('style');
-e.脚質=readRunningStyle(c,regions.style,{text:v.style,score:batch.scores?.[styleIndex],lines:batch.lines?.[styleIndex]},r,hall);
+e.脚質=readRunningStyle(c,regions.style,{text:v.style,score:batch.scores?.[styleIndex],lines:batch.lines?.[styleIndex],reused:batch.styleOcrReused},r,hall,styleAnalysis);
 let alt=nameFrom(v.nameAlt||''),pa=prizeNumber(v.prizeAlt||'');r.diagnostics.nameReadings=[name,alt].filter(validName);r.diagnostics.prizeReadings=[e.獲得賞金,pa].filter(Boolean);
 if(validName(alt)){if(!e.馬名)e.馬名=alt;else if(alt!==e.馬名)r.notes.push(`馬名：${e.馬名} / ${alt}（候補・要確認）`);}
 if(!hall&&/獲得賞金[^0-9枚_]*[0-9]/.test(compact(v.prize||''))&&/獲得賞金[^0-9枚_]*[^0-9枚_\s]\d/.test(compact(v.prize||'')))r.notes.push('獲得賞金：数字の前に不明な文字があります。先頭桁を確認（要確認）。');
@@ -744,7 +760,7 @@ $('start').onclick=()=>{
  return runRecognition(queue,false);
 };
 $('retry').onclick=()=>runRecognition(retryItems(),true);
-function json(){return JSON.stringify({version:'sh4-import-medium-v01',engine,baseline:'v11',pipeline:'v33',timing:runStats,exportedAt:new Date().toISOString(),mergedCandidates:mergeCandidates(),possibleMatches:findSimilar(mergeCandidates()),results:results.map(({url,stylePreview,...r})=>r)},null,2);}
+function json(){return JSON.stringify({version:'sh4-import-medium-v01',engine,baseline:'v11',pipeline:'v34',timing:runStats,exportedAt:new Date().toISOString(),mergedCandidates:mergeCandidates(),possibleMatches:findSimilar(mergeCandidates()),results:results.map(({url,stylePreview,...r})=>r)},null,2);}
 $('transfer').onclick=()=>{try{const candidates=mergeCandidates();if(!candidates.length)throw Error('馬名を確認してください');const key=SH4.storageKeys.draft;const previous=JSON.parse(sessionStorage.getItem(key)||'[]');sessionStorage.setItem(key,JSON.stringify([...previous,...candidates]));location.href='index.html';}catch(e){$('status').textContent='候補を渡せません：'+e.message;}};
 $('export').onclick=()=>{let u=URL.createObjectURL(new Blob([json()],{type:'application/json'})),a=el('a');a.href=u;a.download='SH4_import_medium_v01_'+engine+'_results.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(json());$('status').textContent='結果をコピーしました';}catch{let a=el('textarea');a.value=json();document.body.append(a);a.select();let ok=document.execCommand('copy');a.remove();$('status').textContent=ok?'結果をコピーしました':'コピーできません。JSON保存を使用してください。';}};renderQueue();renderResults();
