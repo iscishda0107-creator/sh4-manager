@@ -239,14 +239,99 @@ function settings(){
  guide.href='about.html';
  actions.append(B('バックアップ・復元',backup),B('更新履歴',versionHistory),guide);
  p.append(actions);
- root.append(p,parentLinks(['トップページへ',dashboard]));
+ root.append(p);
+ if(SH4Release.channel==='development'){
+  const samples=panel();
+  samples.append(E('h2','系統樹のテスト'),B('サンプル馬をまとめて追加',sampleSettings));
+  root.append(samples);
+ }
+ const reset=panel();
+ reset.append(E('h2','データ管理'),B('初期化（登録馬の全削除）',resetSettings,'danger'));
+ root.append(reset,parentLinks(['トップページへ',dashboard]));
+}
+function sampleSettings(){
+ if(SH4Release.channel!=='development')return;
+ startView('sample','settings','サンプル馬をまとめて追加');
+ say('');
+ const p=panel(), result=E('div'), back=parentLinks(['設定へ',settings]);
+ if(!storageOK||migration||storageConflict){
+  p.append(note('保存データを確定してからサンプル馬を追加できます。'),B('バックアップ・復元へ',backup));
+  root.append(p,back);
+  return;
+ }
+ result.setAttribute('aria-live','polite');
+ let count=100;
+ const size=field('追加する頭数',String(count),SH4Samples.batchSizes.map(size=>({value:String(size),label:size+'頭'})),
+  value=>{count=Number(value);});
+ size.lastElementChild.setAttribute('aria-label','追加する頭数');
+ p.append(note('既存の馬を残したまま、複数世代のサンプル馬を追加します。基準馬には8頭の配合元と複数の産駒があります。'),
+  size,
+  B('選んだ頭数を追加',()=>{
+   say('');
+   try{
+    assertStorageUnchanged();
+    const batch=SH4Samples.makeBatch(count,crypto.randomUUID(),new Date().toISOString());
+    persist([...horses,...batch.horses]);
+    const showReference=()=>detail(batch.reference.id);
+    result.replaceChildren(E('p',`${count}頭を追加しました。登録馬は合計${horses.length}頭です。`),
+     B('追加した基準馬の系統樹を開く',()=>tree(batch.reference.id,showReference)),
+     B('追加した基準馬の詳細を開く',showReference));
+   }catch(e){say('追加失敗：'+e.message,true);}
+  },'primary'),result);
+ root.append(p,back);
+}
+function resetSettings(){
+ startView('reset','settings','初期化（登録馬の全削除）');
+ say('');
+ const p=panel();
+ if(!storageOK||migration||storageConflict){
+  p.append(note('保存データを確定してから初期化できます。'),B('バックアップ・復元へ',backup));
+ }else if(!horses.length){
+  p.append(note('削除する登録馬はありません。'));
+ }else{
+  const count=horses.length;
+  p.append(E('p',`このブラウザの${SH4Release.label}で利用中の登録馬${count}頭と配合関係が削除されます。`,'warn'),
+   note('未登録の認識候補と旧版に残っているデータは保持します。'));
+  const check=E('input');
+  check.type='checkbox';
+  check.disabled=true;
+  const label=E('label','バックアップの保存先を確認しました','inline-check');
+  label.prepend(check);
+  const remove=B(`${count}頭を全削除する`,()=>{
+   if(!check.checked)return;
+   try{
+    persist([]);
+    treeViews.clear();
+    resetSettings();
+    say(`登録馬${count}頭を削除しました。`);
+   }catch(e){say('初期化失敗：'+e.message,true);}
+  },'danger');
+  remove.disabled=true;
+  check.onchange=()=>{remove.disabled=!check.checked;};
+  const saveFile=B('削除前のバックアップを書き出す',async()=>{
+   try{
+    assertStorageUnchanged();
+    const raw=currentBackupRaw();
+    downloadBackup(backupFile(raw,'SH4_before_reset'));
+    check.disabled=false;
+    await recordBackup(raw);
+    if(p.isConnected)say('ダウンロードを開始しました。保存先でファイルを確認してください。');
+   }catch(e){say('書き出し失敗：'+e.message,true);}
+  });
+  const actions=E('div',undefined,'row');
+  actions.append(remove,B('キャンセル',settings));
+  p.append(saveFile,label,actions);
+ }
+ root.append(p,parentLinks(['設定へ',settings]));
 }
 function versionHistory(){
  startView('updates','settings','更新履歴');
  const p=panel(), list=E('ul'), full=E('a','GitHubで更新履歴を確認');
  const branch=SH4Release.channel==='development'?'develop':'main';
  full.href=`https://github.com/iscishda0107-creator/sh4-manager/blob/${branch}/CHANGELOG.md`;
- for(const item of ['トップページに厩舎の頭数、最近更新した馬、バックアップ状況を表示。',
+ for(const item of ['設定から、バックアップを書き出したうえで登録馬を全削除。',
+  '配合元を最大8頭まで登録し、全画面の系統樹で表示。',
+  'トップページに厩舎の頭数、最近更新した馬、バックアップ状況を表示。',
   '全画面共通のヘッダーと、トップページに戻る固定ナビゲーションを追加。',
   '獲得タイトルを4列に整理し、適性ランクを色で見分けられるように変更。'])list.append(E('li',item));
  p.append(list,full);
@@ -845,6 +930,18 @@ async function snapshotDigest(raw){
  const result=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw??''));
  return Array.from(new Uint8Array(result),byte=>byte.toString(16).padStart(2,'0')).join('');
 }
+async function recordBackup(raw){
+ const date=new Date().toISOString();
+ let dateRecorded=false;
+ try{
+  localStorage.setItem(keys.backupDate,date);
+  dateRecorded=true;
+  const digest=await snapshotDigest(raw);
+  if(localStorage.getItem(keys.backupDate)===date)localStorage.setItem(backupSnapshotKey,JSON.stringify({date,digest}));
+ }catch{}
+ refreshBackupReminder();
+ return dateRecorded;
+}
 async function refreshBackupReminder(){
  const target=$('backup-reminder');
  if(!target)return;
@@ -934,15 +1031,7 @@ function backup(){
    'この端末にバックアップの書き出し記録がありません。';
  }
  async function finish(message,raw){
-  const date=new Date().toISOString();
-  let dateRecorded=false;
-  try{
-   localStorage.setItem(keys.backupDate,date);
-   dateRecorded=true;
-   const digest=await snapshotDigest(raw);
-   if(localStorage.getItem(keys.backupDate)===date)localStorage.setItem(backupSnapshotKey,JSON.stringify({date,digest}));
-  }catch{}
-  refreshBackupReminder();
+  const dateRecorded=await recordBackup(raw);
   if(p.isConnected){
    showDate();
    say(message+(dateRecorded?'':' 書き出し日時は記録できませんでした。'),!dateRecorded);

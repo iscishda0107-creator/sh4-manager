@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const M = require('../site/model.js');
 const { layout, cardWidth } = require('../site/pedigree-layout.js');
+const { batchSizes, makeBatch } = require('../site/sample-horses.js');
 
 const make = (id, 性別='', 配合元=[], 馬名=id) => ({...M.blank(), id, 馬名, 性別, 配合元});
 const validate = horses => M.checkBackup({schema:2,horses});
@@ -90,4 +91,20 @@ test('ten thousand horses and relations are processed iteratively', () => {
  assert.equal(graph.edges.length,9999);
  assert.equal(graph.rows[0].rank,-5000);
  assert.equal(graph.rows.at(-1).rank,4999);
+});
+
+test('each sample size has a connected multigeneration graph and distinct IDs across batches', () => {
+ const now='2026-12-10T00:00:00.000Z';
+ const batches=batchSizes.map((size,i)=>makeBatch(size,'0000000'+i,now));
+ const all=batches.flatMap(batch=>batch.horses);
+ validate(all);
+ for(const [i,batch] of batches.entries()){
+  assert.equal(batch.horses.length,batchSizes[i]);
+  assert.equal(batch.reference.配合元.length,8);
+  const graph=layout(all,batch.reference.id);
+  assert.ok(graph.rows[0].rank<0&&graph.rows.at(-1).rank>0);
+  assert.ok(graph.edges.filter(edge=>edge.source.horse===batch.reference).length>1);
+  assert.equal(graph.nodes.size,batchSizes[i]);
+ }
+ assert.throws(()=>makeBatch(999,'invalid',now),/頭数/);
 });

@@ -1,15 +1,15 @@
-importScripts('release.js?v=5');
+importScripts('release.js?v=6');
 if (!self.SH4Release.allowed) throw new Error('Unexpected SH4 worker deployment path');
 const scope = new URL(self.registration.scope);
 const development=self.SH4Release.channel==='development';
 const prefix=development?`sh4-dev-shell:${scope.pathname}:`:'sh4-shell-';
 // A worker waiting to activate must not replace the active release's offline files.
-const CACHE=`${prefix}v25:${self.SH4Release.version}`;
+const CACHE=`${prefix}v26:${self.SH4Release.version}`;
 const index = new URL('index.html', scope);
 const about = new URL('about.html', scope);
 const shell = new Set([index.href, about.href, ...[
-  'app.js?v=21', 'navigation.js?v=3', 'navigation.css?v=3', 'release.js?v=5', 'model.js?v=8', 'titles.js?v=1', 'theme.css?v=5', 'running-style.js?v=5', 'manifest.webmanifest', 'icon.svg', 'brand-horse.svg', 'dashboard.css?v=1',
-  'pedigree-layout.js?v=1', 'pedigree-viewer.js?v=1', 'pedigree.css?v=1',
+  'app.js?v=22', 'navigation.js?v=3', 'navigation.css?v=3', 'release.js?v=6', 'model.js?v=8', 'titles.js?v=1', 'theme.css?v=5', 'running-style.js?v=5', 'manifest.webmanifest', 'icon.svg', 'brand-horse.svg', 'dashboard.css?v=1',
+  'pedigree-layout.js?v=1', 'pedigree-viewer.js?v=1', 'pedigree.css?v=1', 'sample-horses.js?v=1',
 ].map(path => new URL(path, scope).href)]);
 
 self.addEventListener('install', event => {
