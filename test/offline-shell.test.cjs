@@ -58,9 +58,17 @@ test('offline owner management can load the versioned scripts referenced by its 
   const scripts=[...html.matchAll(/<script src="([^"]+)"/g)].map(match=>match[1]);
   const styles=[...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(match=>match[1]);
   assert.ok(scripts.some(path=>path.startsWith('running-style.js?')));
-  const sw=serviceWorker(async()=>{throw Error('offline');});
-  for(const path of [...scripts,...styles])assert.equal(await sw.request(scope+path,'cors'),sw.cached,path);
-  assert.deepEqual(sw.matches,[...scripts,...styles].map(path=>scope+path));
+  for(const channel of ['development','production']){
+    const sw=serviceWorker(async()=>{throw Error('offline');},channel);
+    const assets=[...scripts,...styles];
+    const expected=assets.filter(path=>channel==='development'||!path.startsWith('sample-horses.js?'));
+    for(const path of expected)assert.equal(await sw.request(scope+path,'cors'),sw.cached,path);
+    if(channel==='production'){
+      const sample=assets.find(path=>path.startsWith('sample-horses.js?'));
+      assert.equal(sw.request(scope+sample,'cors'),undefined);
+    }
+    assert.deepEqual(sw.matches,expected.map(path=>scope+path));
+  }
 });
 
 test('the development worker only cleans older development shells within its own scope',async()=>{
