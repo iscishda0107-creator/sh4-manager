@@ -361,7 +361,7 @@ function horseTitles(horse){
   if(line.includes('要確認'))uncertain.push(line);
   else recorded.set(canonical(line),line);
  }
- view.append(E('h3',`獲得タイトル ${recorded.size}件`),note('金色は登録済みのタイトル。薄い枠は獲得状況が未確認です。'));
+ view.append(E('h3','獲得タイトル'),note(`登録済み ${recorded.size}件。薄い枠は獲得状況が未確認です。`));
  const known=new Set();
  for(const group of SH4Titles.groups){
   const tiles=E('ul',undefined,'title-tiles');

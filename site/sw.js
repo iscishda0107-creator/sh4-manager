@@ -3,10 +3,10 @@ if (!self.SH4Release.allowed) throw new Error('Development worker on the product
 const scope = new URL(self.registration.scope);
 const development=self.SH4Release.channel==='development';
 const prefix=development?`sh4-dev-shell:${scope.pathname}:`:'sh4-shell-';
-const CACHE=prefix+'v16';
+const CACHE=prefix+'v17';
 const index = new URL('index.html', scope);
 const shell = new Set([index.href, ...[
-  'app.js?v=14', 'release.js?v=1', 'model.js?v=7', 'titles.js?v=1', 'theme.css?v=1', 'running-style.js?v=5', 'manifest.webmanifest', 'icon.svg',
+  'app.js?v=15', 'release.js?v=1', 'model.js?v=7', 'titles.js?v=1', 'theme.css?v=1', 'running-style.js?v=5', 'manifest.webmanifest', 'icon.svg',
 ].map(path => new URL(path, scope).href)]);
 
 self.addEventListener('install', event => {
