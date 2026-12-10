@@ -2,6 +2,7 @@
 if(!SH4Release.allowed){document.body.textContent='この版は配信用のURLで開いてください。';throw Error('Unexpected SH4 deployment path');}
 const $=x=>document.getElementById(x),M=SH4,root=$('screen'),msg=$('message');let horses=[],tab='active',pending=[],current=null;let storageOK=false,loadedRaw=null,loadedLegacyRaw=null,legacyDigest=null,storageConflict=false,migration=null;const treeViews=new Map();
 const E=(tag,text,cls)=>{let e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};const B=(text,fn,cls)=>{let b=E('button',text,cls);b.type='button';b.onclick=fn;return b;};const panel=()=>E('section',undefined,'panel');const note=t=>E('p',t,'muted');const say=(s,err=false)=>{msg.textContent=s;msg.className=err?'warn':'';};const keys=M.storageKeys;
+const samples=SH4Release.channel==='development'?globalThis.SH4Samples:null;
 const listModes={
  active:{title:'現役馬一覧',major:'active',includes:horse=>horse.状態!=='殿堂馬'},
  runners:{title:'現役馬一覧',major:'active',includes:horse=>horse.状態==='現役馬'},
@@ -120,7 +121,7 @@ function home(destination=tab,previous){
  current=null;
  const actions=E('div',undefined,'row');
  actions.append(B('＋ 手入力で登録',()=>edit(M.blank())));
- if(SH4Release.channel==='development'&&storageOK&&!horses.length)actions.append(B('サンプル馬を登録',addDemoHorses));
+ if(samples&&storageOK&&!horses.length)actions.append(B('サンプル馬を登録',addDemoHorses));
  const reminder=note('');
  reminder.id='backup-reminder';
  reminder.hidden=true;
@@ -175,7 +176,7 @@ function dashboard(){
   stats.append(card);
  }
  stable.append(stats);
- if(SH4Release.channel==='development'&&storageOK&&!horses.length)stable.append(B('サンプル馬を登録',addDemoHorses));
+ if(samples&&storageOK&&!horses.length)stable.append(B('サンプル馬を登録',addDemoHorses));
  const recent=dashboardSection('最近更新した馬','RECENT'), records=E('div',undefined,'dashboard-stack');
  for(const {horse} of latestHorses()){
   const card=B('',()=>detail(horse.id),'dashboard-card recent-card');
@@ -241,17 +242,17 @@ function settings(){
  actions.append(B('バックアップ・復元',backup),B('更新履歴',versionHistory),guide);
  p.append(actions);
  root.append(p);
- if(SH4Release.channel==='development'){
-  const samples=panel();
-  samples.append(E('h2','系統樹のテスト'),B('サンプル馬をまとめて追加',sampleSettings));
-  root.append(samples);
+ if(samples){
+  const panelSamples=panel();
+  panelSamples.append(E('h2','系統樹のテスト'),B('サンプル馬をまとめて追加',sampleSettings));
+  root.append(panelSamples);
  }
  const reset=panel();
  reset.append(E('h2','データ管理'),B('初期化（登録馬の全削除）',resetSettings,'danger'));
  root.append(reset,parentLinks(['トップページへ',dashboard]));
 }
 function sampleSettings(){
- if(SH4Release.channel!=='development')return;
+ if(!samples)return settings();
  startView('sample','settings','サンプル馬をまとめて追加');
  say('');
  const p=panel(), result=E('div'), back=parentLinks(['設定へ',settings]);
@@ -262,7 +263,7 @@ function sampleSettings(){
  }
  result.setAttribute('aria-live','polite');
  let count=100;
- const size=field('追加する頭数',String(count),SH4Samples.batchSizes.map(size=>({value:String(size),label:size+'頭'})),
+ const size=field('追加する頭数',String(count),samples.batchSizes.map(size=>({value:String(size),label:size+'頭'})),
   value=>{count=Number(value);});
  size.lastElementChild.setAttribute('aria-label','追加する頭数');
  p.append(note('既存の馬を残したまま、複数世代のサンプル馬を追加します。基準馬には8頭の配合元と複数の産駒があります。'),
@@ -271,7 +272,7 @@ function sampleSettings(){
    say('');
    try{
     assertStorageUnchanged();
-    const batch=SH4Samples.makeBatch(count,crypto.randomUUID(),new Date().toISOString());
+    const batch=samples.makeBatch(count,crypto.randomUUID(),new Date().toISOString());
     persist([...horses,...batch.horses]);
     const showReference=()=>detail(batch.reference.id);
     result.replaceChildren(E('p',`${count}頭を追加しました。登録馬は合計${horses.length}頭です。`),
@@ -366,18 +367,9 @@ function horseState(state){
  return chip;
 }
 function addDemoHorses(){
- const sample=[
-  {...M.blank(),id:'demo-wave',馬名:'アオナミブリーズ',性別:'牡',世代数:'12',年齢区分:'古馬',毛色:'鹿毛',馬体重:'478',獲得賞金:'98200',脚質:'差し',強さコメント:'怪物中・上',距離:'1600m～3200m超',芝:'S+',スタート:'A',ダート:'B+',右回り:'A',道悪:'B+',左回り:'A+',坂:'A',小回り:'A',体質:'A+',遠征:'A',勝負根性:'A+',瞬発力:'S+',気性:'普通',ベスト馬体重:'478',特性:'外枠巧者',獲得タイトル:'凱旋門賞\n宝塚記念\n有馬記念\nジャパンカップ [要確認]',戴冠情報:'クラシック3冠',出走回数:'14',勝利数:'7',勝率:'50',連対率:'78.57',配合元:['demo-sire']},
-  {...M.blank(),id:'demo-mare',馬名:'ミナトノヒカリ',性別:'牝',世代数:'8',年齢区分:'3歳',毛色:'芦毛',馬体重:'444',獲得賞金:'18200',脚質:'直線一気',強さコメント:'サラコメ・上'},
-  {...M.blank(),id:'demo-sire',馬名:'ルリノソラ',性別:'牡',世代数:'11',年齢区分:'古馬',毛色:'青鹿毛',馬体重:'492',状態:'殿堂馬',獲得賞金:'150000',脚質:'大逃げ'},
- ];
- const example=[[0,0,0,0],[0,1,0,0],[2,1,0,1],[3,1,1,1],[1,0,0,0],[0,0,0,0],[0,1,0,0],[1,0,0,0]];
- sample[0].詳細戦績.forEach((row,i)=>M.counts.forEach((key,j)=>row[key]=String(example[i][j])));
- if(horses.length||!confirm('開発版に確認用のサンプル馬3頭を登録しますか？'))return;
- const now=new Date().toISOString();
- sample.forEach(horse=>{horse.createdAt=now;horse.updatedAt=now;});
+ if(!samples||horses.length||!confirm('開発版に確認用のサンプル馬3頭を登録しますか？'))return;
  const returnTo=view==='top'?dashboard:()=>home();
- try{persist(sample);returnTo();say('開発版にサンプル馬を登録しました。');}catch(error){say(error.message,true);}
+ try{persist(samples.makeDemo(new Date().toISOString()));returnTo();say('開発版にサンプル馬を登録しました。');}catch(error){say(error.message,true);}
 }
 function review(i,previous,destination=tab){
  const c=pending[i];

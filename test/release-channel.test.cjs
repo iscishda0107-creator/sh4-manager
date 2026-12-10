@@ -11,7 +11,7 @@ test('a stamped production release refuses the development Pages path', t => {
   t.after(() => fs.rmSync(build, { recursive: true, force: true }));
   fs.mkdirSync(path.join(build, 'site'));
   const files = ['index.html', 'import.html', 'about.html', 'sw.js', 'release.js'];
-  for (const file of files) fs.copyFileSync(path.join(__dirname, '..', 'site', file), path.join(build, 'site', file));
+  for (const file of [...files, 'sample-horses.js']) fs.copyFileSync(path.join(__dirname, '..', 'site', file), path.join(build, 'site', file));
   execFileSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'stamp-release.mjs'), 'v1.0.0'], { cwd: build });
   const read = file => fs.readFileSync(path.join(build, 'site', file), 'utf8');
   const origin = 'https://iscishda0107-creator.github.io';
@@ -26,5 +26,7 @@ test('a stamped production release refuses the development Pages path', t => {
   assert.equal(published.allowed, true);
   assert.equal(loadRelease('/sh4-manager-dev/').allowed, false);
   assert.equal(loadRelease('/sh4-manager-dev/sw.js').allowed, false);
+  assert.doesNotMatch(read('index.html'), /sample-horses\.js/);
+  assert.equal(fs.existsSync(path.join(build, 'site', 'sample-horses.js')), false);
   for (const file of files.slice(0, -1)) assert.match(read(file), /release\.js\?v=v1\.0\.0/);
 });

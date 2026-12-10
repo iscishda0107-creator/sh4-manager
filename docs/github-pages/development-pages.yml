@@ -15,6 +15,7 @@ jobs:
     outputs:
       deploy: ${{ steps.source.outputs.deploy }}
       revision: ${{ steps.source.outputs.revision }}
+      version: ${{ steps.build.outputs.version }}
     steps:
       - id: source
         name: Select the latest successful develop build
@@ -26,7 +27,11 @@ jobs:
           [[ "$revision" =~ ^[a-f0-9]{40}$ ]]
           published=$(curl --fail --silent --show-error --max-time 15 \
             "https://iscishda0107-creator.github.io/sh4-manager-dev/revision.txt?commit=$revision" 2>/dev/null || true)
-          if [[ "$revision" == "$published" && "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
+          if [[ "$revision" == "$published" && "$GITHUB_EVENT_NAME" != workflow_dispatch ]] &&
+             curl --fail --silent --head --max-time 15 --output /dev/null \
+               "https://iscishda0107-creator.github.io/sh4-manager-dev/index.html?commit=$revision" &&
+             curl --fail --silent --head --max-time 15 --output /dev/null \
+               "https://iscishda0107-creator.github.io/sh4-manager-dev/release.js?commit=$revision"; then
             echo 'deploy=false' >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -43,7 +48,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - if: steps.source.outputs.deploy == 'true'
+      - id: build
+        if: steps.source.outputs.deploy == 'true'
         name: Verify and build develop
         env:
           REVISION: ${{ steps.source.outputs.revision }}
@@ -63,6 +69,10 @@ jobs:
           if (!development.allowed || development.channel !== 'development' || getRelease('/sh4-manager/index.html').allowed) {
             throw new Error('The build must allow only the development Pages path on this origin.');
           }
+          if (!/^\d+\.\d+\.\d+-[a-z0-9.]+$/.test(development.version)) {
+            throw new Error('Missing a development release version.');
+          }
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'version='+development.version+'\n');
           JS
           npm ci
           npm test
@@ -78,6 +88,7 @@ jobs:
     needs: prepare
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       actions: read
       pages: write
       id-token: write
@@ -85,6 +96,13 @@ jobs:
       name: github-pages
       url: ${{ steps.pages.outputs.page_url }}
     steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: iscishda0107-creator/sh4-manager
+          ref: ${{ needs.prepare.outputs.revision }}
+          persist-credentials: false
+          sparse-checkout: scripts/verify-pages.mjs
+          sparse-checkout-cone-mode: false
       - name: Confirm the Pages artifact is visible
         env:
           GH_TOKEN: ${{ github.token }}
@@ -104,37 +122,8 @@ jobs:
         env:
           PUBLISHED_URL: ${{ steps.pages.outputs.page_url }}
           REVISION: ${{ needs.prepare.outputs.revision }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          set -euo pipefail
           expected='https://iscishda0107-creator.github.io/sh4-manager-dev/'
-          if [[ "${PUBLISHED_URL%/}/" != "$expected" || ! "$REVISION" =~ ^[a-f0-9]{40}$ ]]; then
-            echo "::error::Unexpected development site URL or source commit."
-            exit 1
-          fi
-          for attempt in {1..12}; do
-            published=$(curl --fail --silent --show-error --max-time 10 "${expected}revision.txt?commit=$REVISION" || true)
-            if [[ "$published" == "$REVISION" ]]; then
-              break
-            fi
-            sleep 5
-          done
-          if [[ "$published" != "$REVISION" ]]; then
-            echo "::error::The expected develop commit did not appear at the published URL."
-            exit 1
-          fi
-          version=$(curl --fail --silent --show-error --max-time 15 "${expected}release.js?commit=$REVISION")
-          grep -Fq '"channel":"development"' <<< "$version"
-          paths=(
-            index.html import.html navigation.js sw.js
-            vendor/profiled-worker.mjs vendor/ort-wasm-simd-threaded.jsep.wasm
-            models/versions.json models/PP-OCRv6_medium_det.tar models/PP-OCRv6_medium_rec.tar
-          )
-          for path in "${paths[@]}"; do
-            status=$(curl --silent --show-error --head --max-time 15 --retry 2 \
-              --output /dev/null --write-out '%{http_code}' "${expected}${path}?commit=$REVISION")
-            if [[ "$status" != 200 ]]; then
-              echo "::error::$path returned HTTP $status."
-              exit 1
-            fi
-          done
-          echo "Verified development release $REVISION at $expected"
+          [[ "${PUBLISHED_URL%/}/" == "$expected" ]]
+          node scripts/verify-pages.mjs "$expected" "$REVISION" development "$VERSION"

@@ -25,7 +25,8 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
-      - name: Verify approved release tag
+      - id: source
+        name: Verify approved release tag
         env:
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
@@ -35,6 +36,8 @@ jobs:
           fi
           revision="$(git rev-parse --verify "refs/tags/${RELEASE_TAG}^{commit}")"
           git merge-base --is-ancestor "$revision" HEAD
+          git show "HEAD:scripts/verify-pages.mjs" > "$RUNNER_TEMP/verify-pages.mjs"
+          printf 'revision=%s\n' "$revision" >> "$GITHUB_OUTPUT"
           git checkout --detach "$revision"
       - uses: actions/setup-node@v7.2.0
         with:
@@ -50,6 +53,10 @@ jobs:
         run: node scripts/stamp-release.mjs "$RELEASE_TAG"
       - name: Prepare official models
         run: python3 prepare_models.py
+      - name: Record the deployed source commit
+        env:
+          REVISION: ${{ steps.source.outputs.revision }}
+        run: printf '%s\n' "$REVISION" > site/revision.txt
       - uses: actions/configure-pages@v6.0.0
       - uses: actions/upload-pages-artifact@v5.0.0
         with:
@@ -69,3 +76,16 @@ jobs:
           exit 1
       - id: deployment
         uses: actions/deploy-pages@v5.0.1
+      - name: Verify the deployed production site
+        env:
+          PUBLISHED_URL: ${{ steps.deployment.outputs.page_url }}
+          REVISION: ${{ steps.source.outputs.revision }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          expected='https://iscishda0107-creator.github.io/sh4-manager/'
+          [[ "${PUBLISHED_URL%/}/" == "$expected" ]]
+          if [[ "$RELEASE_TAG" == stable-before-v1 ]]; then
+            node "$RUNNER_TEMP/verify-pages.mjs" "$expected" "$REVISION" legacy
+          else
+            node "$RUNNER_TEMP/verify-pages.mjs" "$expected" "$REVISION" production "${RELEASE_TAG#v}"
+          fi
