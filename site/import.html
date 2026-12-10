@@ -39,7 +39,7 @@ button[hidden]{display:none}
  </div>
 </dialog>
 
-<script src="model.js?v=6"></script><script src="running-style.js?v=4"></script><script src="layout.js?v=18"></script><script src="speed.js?v=11"></script><script src="paddle-adapter.js?v=18"></script><script>
+<script src="model.js?v=6"></script><script src="running-style.js?v=4"></script><script src="layout.js?v=18"></script><script src="speed.js?v=11"></script><script src="paddle-adapter.js?v=19"></script><script>
 'use strict';
 const $=id=>document.getElementById(id), types={auto:'自動判定',list:'自己所有馬一覧',detail:'現役馬・戦績',titles:'現役馬・タイトル',apt:'現役馬・適性',hallApt:'殿堂馬・適性',hallStats:'殿堂馬・現役戦績',crown:'戴冠情報（部分画像）',other:'その他'};
 let queue=[], results=[], busy=false, cancelled=false, phase='', loadTimer=null, runStats=null, ocrCalls=0, pixelCache=new WeakMap(), imageProfile=null;
@@ -845,7 +845,7 @@ $('start').onclick=()=>{
  return runRecognition(queue,false);
 };
 $('retry').onclick=()=>runRecognition(retryItems(),true);
-function json(){return JSON.stringify({version:'sh4-import-medium-v01',engine,baseline:'v11',pipeline:'v37',timing:runStats,exportedAt:new Date().toISOString(),mergedCandidates:mergeCandidates(),possibleMatches:findSimilar(mergeCandidates()),results:results.map(({url,stylePreview,...r})=>r)},null,2);}
+function json(){return JSON.stringify({version:'sh4-import-medium-v01',engine,baseline:'v11',pipeline:'v38',timing:runStats,exportedAt:new Date().toISOString(),mergedCandidates:mergeCandidates(),possibleMatches:findSimilar(mergeCandidates()),results:results.map(({url,stylePreview,...r})=>r)},null,2);}
 $('transfer').onclick=()=>{try{const candidates=mergeCandidates();if(!candidates.length)throw Error('馬名を確認してください');const key=SH4.storageKeys.draft;const previous=JSON.parse(sessionStorage.getItem(key)||'[]');sessionStorage.setItem(key,JSON.stringify([...previous,...candidates]));location.href='index.html';}catch(e){$('status').textContent='候補を渡せません：'+e.message;}};
 $('export').onclick=()=>{let u=URL.createObjectURL(new Blob([json()],{type:'application/json'})),a=el('a');a.href=u;a.download='SH4_import_medium_v01_'+engine+'_results.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(json());$('status').textContent='結果をコピーしました';}catch{let a=el('textarea');a.value=json();document.body.append(a);a.select();let ok=document.execCommand('copy');a.remove();$('status').textContent=ok?'結果をコピーしました':'コピーできません。JSON保存を使用してください。';}};renderQueue();renderResults();

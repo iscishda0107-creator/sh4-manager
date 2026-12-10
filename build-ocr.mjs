@@ -64,18 +64,43 @@ const workerEntry = workerEntries[0];
 const workerSource = await readFile(sdk + '/assets/' + workerEntry, 'utf8');
 const predictAnchor = 'return ocr.predict(sources, payload.params || {});';
 const adapterAnchor = '    if (!adapter) {';
-if (workerSource.split(predictAnchor).length !== 2 || workerSource.split(adapterAnchor).length !== 2) {
+const tarEntryCopy = 'entries.set(name, bytes.slice(dataStart, dataEnd));';
+const sdkInitialization = `    const { cv } = await initOpenCvRuntime();
+    this.cv = cv;
+    const { ort, webgpuState, backend } = await initOrtRuntime(this.options.ortOptions || {});
+    this.ort = ort;
+    this.webgpuState = webgpuState;
+    const assets = getResolvedAssets(this.pipelineConfig.assets);
+    const fetchImpl = this.options.fetch || fetch;
+    const loadedAssets = await Promise.all([
+      loadModelAsset(assets.det, fetchImpl),
+      loadModelAsset(assets.rec, fetchImpl)
+    ]);`;
+if ([predictAnchor, adapterAnchor, tarEntryCopy, sdkInitialization].some(anchor => workerSource.split(anchor).length !== 2)) {
   throw new Error('Review the PaddleOCR worker adapter before upgrading the SDK');
 }
 const extendedWorker = workerSource
   .replace(predictAnchor, 'if (payload.params?.sh4DirectRegions) return recognizeRegions(ocr, sources);\n    ' + predictAnchor)
-  .replace(adapterAnchor, '    if (!adapter || adapter.info?.isFallbackAdapter === true || adapter.isFallbackAdapter === true) {');
+  .replace(adapterAnchor, '    if (!adapter || adapter.info?.isFallbackAdapter === true || adapter.isFallbackAdapter === true) {')
+  // Model archives contain the ONNX weights and a small YAML file. ONNX takes a Uint8Array view.
+  .replace(tarEntryCopy, 'entries.set(name, bytes.subarray(dataStart, dataEnd));')
+  // Model fetching and runtime preparation only meet at inference session creation.
+  .replace(sdkInitialization, `    const assets = getResolvedAssets(this.pipelineConfig.assets);
+    const fetchImpl = this.options.fetch || fetch;
+    const [{ cv }, { ort, webgpuState, backend }, loadedAssets] = await Promise.all([
+      initOpenCvRuntime(),
+      initOrtRuntime(this.options.ortOptions || {}),
+      Promise.all([loadModelAsset(assets.det, fetchImpl), loadModelAsset(assets.rec, fetchImpl)])
+    ]);
+    this.cv = cv;
+    this.ort = ort;
+    this.webgpuState = webgpuState;`);
 const extendedEntry = 'sh4-' + workerEntry;
 await writeFile(output + '/assets/' + extendedEntry,
   "import { recognizeRegions } from '../../ocr-direct.mjs?v=1';\n" + extendedWorker);
 await writeFile(
   output + '/profiled-worker.mjs',
-  `import ${JSON.stringify('./assets/' + extendedEntry)};
+  `import ${JSON.stringify('./assets/' + extendedEntry + '?v=2')};
 import { createModelCache } from '../ocr-model-cache.mjs?v=3';
 
 const modelCache = createModelCache(new URL('../', self.location.href), self, ${JSON.stringify(wasmVersion)});
