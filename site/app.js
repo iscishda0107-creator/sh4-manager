@@ -725,10 +725,13 @@ function downloadBackup(file){
  a.href=url;
  a.download=file.name;
  a.hidden=true;
- document.body.append(a);
- a.click();
- a.remove();
- setTimeout(()=>URL.revokeObjectURL(url),2000);
+ try{
+  document.body.append(a);
+  a.click();
+ }finally{
+  a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),2000);
+ }
 }
 function canShareBackup(file){
  try{return typeof navigator.share==='function'&&navigator.canShare?.({files:[file]})===true;}
@@ -792,15 +795,24 @@ function backup(){
  if(!migration){
   const actions=E('div',undefined,'row');
   if(canShareBackup(new File(['{}'],'SH4_backup.json',{type:'application/json'}))){
-   actions.append(B('ファイルを共有・保存',async()=>{
+   const share=B('ファイルを共有・保存',async()=>{
+    share.disabled=true;
+    say('');
     try{
      const raw=localStorage.getItem(keys.horses);
      const file=backupFile(raw);
      if(!canShareBackup(file))throw Error('JSONを書き出すボタンをお使いください。');
      await navigator.share({files:[file]});
-     finish('共有操作を行いました。保存先でファイルを確認してください。',raw);
-    }catch(e){if(e.name!=='AbortError'&&p.isConnected)say('共有失敗：'+e.message,true);}
-   },'primary'));
+     await finish('共有操作を行いました。保存先でファイルを確認してください。',raw);
+    }catch(e){
+     if(!p.isConnected)return;
+     if(e.name==='AbortError')say('共有を完了できませんでした。必要に応じて「JSONを書き出す」をお使いください。');
+     else say('共有失敗：'+e.message,true);
+    }finally{
+     share.disabled=false;
+    }
+   },'primary');
+   actions.append(share);
   }
   actions.append(B('JSONを書き出す',downloadCurrent));
   showDate();

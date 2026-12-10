@@ -4,11 +4,11 @@ const scope = new URL(self.registration.scope);
 const development=self.SH4Release.channel==='development';
 const prefix=development?`sh4-dev-shell:${scope.pathname}:`:'sh4-shell-';
 // A worker waiting to activate must not replace the active release's offline files.
-const CACHE=`${prefix}v19:${self.SH4Release.version}`;
+const CACHE=`${prefix}v20:${self.SH4Release.version}`;
 const index = new URL('index.html', scope);
 const about = new URL('about.html', scope);
 const shell = new Set([index.href, about.href, ...[
-  'app.js?v=16', 'release.js?v=1', 'model.js?v=7', 'titles.js?v=1', 'theme.css?v=3', 'running-style.js?v=5', 'manifest.webmanifest', 'icon.svg',
+  'app.js?v=17', 'release.js?v=1', 'model.js?v=7', 'titles.js?v=1', 'theme.css?v=3', 'running-style.js?v=5', 'manifest.webmanifest', 'icon.svg',
 ].map(path => new URL(path, scope).href)]);
 
 self.addEventListener('install', event => {
