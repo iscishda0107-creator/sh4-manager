@@ -74,6 +74,43 @@ test('OCR reference refuses duplicate fields so the same value cannot inflate a 
   }),/同じ照合項目/);
 });
 
+test('batch counts important fields per screen and keeps flagged matches separate', async () => {
+  const {checkOcrBatch}=await import('../scripts/check-ocr.mjs');
+  const diagnostic={version,results:[
+    {type:'list',notes:['一覧2 馬名：合成馬 / 合成別馬（候補・要確認）'],ocrEntries:[
+      {馬名:'別の合成馬'}, {馬名:'合成馬',状態:'種牡馬（候補・要確認）'},
+    ]},
+    {type:'detail',notes:[
+      '馬名：合成馬 / 合成別馬（候補・要確認）',
+      '獲得賞金：補助認識値（要確認）',
+      '詳細戦績から補完（画像の総合値は未認識・要確認）：出走回数、勝率',
+    ],ocrEntries:[
+      {馬名:'合成馬',獲得賞金:'2500',脚質:'不明',出走回数:'12',勝利数:'4',詳細戦績:[{'1着':'1','2着':''}],追加欄:'42'},
+    ]},
+  ]};
+  const reference={images:[
+    {index:1,type:'list',checks:[
+      {path:['馬名'],expected:'別の合成馬'}, {entry:2,path:['馬名'],expected:'合成馬'},
+      {entry:2,path:['状態'],expected:'種牡馬'},
+    ]},
+    {index:2,type:'detail',checks:[
+      {path:['馬名'],expected:'異なる合成馬'}, {path:['獲得賞金'],expected:'2500'},
+      {path:['脚質'],expected:'追込'}, {path:['出走回数'],expected:'12'}, {path:['勝利数'],expected:'4'},
+      {path:['詳細戦績',0,'1着'],expected:'1'}, {path:['詳細戦績',0,'2着'],expected:'0'}, {path:['追加欄'],expected:'42'},
+    ]},
+  ]};
+  const [group]=checkOcrBatch([{diagnostic,reference,captureIds:{1:'mock-list',2:'mock-detail'}}]).groups;
+  const [list,detail]=group.coverage.map(x=>x.identified.criticalFields);
+  assert.deepEqual(list,{
+    馬名:{exact:1,review:1,missing:0,different:0}, 状態:{exact:0,review:1,missing:0,different:0},
+  });
+  assert.deepEqual(detail,{
+    馬名:{exact:0,review:0,missing:0,different:1}, 獲得賞金:{exact:0,review:1,missing:0,different:0},
+    脚質:{exact:0,review:0,missing:0,different:1}, 戦績:{exact:2,review:1,missing:1,different:0},
+  });
+  assert.doesNotMatch(JSON.stringify(group),/合成馬|2500|mock-|追加欄/);
+});
+
 test('batch keeps platform and mode separate and replaces duplicate references in manifest order', async () => {
   const {checkOcrBatch}=await import('../scripts/check-ocr.mjs');
   const result=(type,value,elapsedSeconds,mode='fast',cached=false)=>({

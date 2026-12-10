@@ -15,6 +15,10 @@ const platforms = new Set(['android','iphone','desktop','unknown']);
 const engines = new Set(['medium','tesseract']);
 const modes = new Set(['fast','precision']);
 const providers = new Set(['webgpu','wasm']);
+const critical = new Set(['馬名','状態','獲得賞金','脚質']);
+const raceSummary = new Set(['出走回数','勝利数','勝率','連対率']);
+const derivedRaceNote='詳細戦績から補完（画像の総合値は未認識・要確認）：';
+const reviewSuffix=/\[(?:要確認|(?:位置)?候補・要確認|位置と不一致・要確認)\]$|\((?:要確認|候補・要確認)\)$/;
 
 function imageProviders(image) {
   const profiles=Array.isArray(image?.profile?.paddle)?image.profile.paddle:[];
@@ -66,12 +70,23 @@ function fieldAt(entry,path) {
   },entry);
 }
 
-function compare(expected,actual) {
+function requiresReview(image,entry,field) {
+  const total=raceSummary.has(field);
+  if((field!=='馬名'&&field!=='獲得賞金'&&!total)||!Array.isArray(image?.notes))return false;
+  const prefix=field==='馬名'&&image.type==='list'?`一覧${entry} 馬名：`:`${field}：`;
+  return image.notes.some(note=>{
+    if(typeof note!=='string'||!note.includes('要確認'))return false;
+    if(total)return note.startsWith(derivedRaceNote)&&note.slice(derivedRaceNote.length).split('、').includes(field);
+    return note.startsWith(prefix);
+  });
+}
+
+function compare(expected,actual,review) {
   if(typeof actual!=='string')return 'missing';
   const text=compact(actual), reference=compact(expected);
-  if(text===reference)return 'exact';
-  if(text==='')return 'missing';
-  const raw=text.replace(/\[(?:要確認|(?:位置)?候補・要確認)\]/g,'');
+  if(text===reference)return review?'review':'exact';
+  if(text===''||text==='未認識(要確認)'||text==='[未認識・要確認]')return 'missing';
+  const raw=text.replace(reviewSuffix,'');
   return raw!==text&&raw===reference?'review':'different';
 }
 
@@ -123,7 +138,7 @@ export function checkOcr(diagnostic,reference) {
       const identity=JSON.stringify([entry,path]);
       if(seen.has(identity))throw Error(`画像${index}に同じ照合項目があります。`);
       seen.add(identity);
-      const status=compare(value,fieldAt(entries?.[entry-1],path));
+      const status=compare(value,fieldAt(entries?.[entry-1],path),requiresReview(image,entry,path[0]));
       score[status]++;
       totals[status]++;
       comparisons.push({entry,path,status});
@@ -163,12 +178,17 @@ function distribution(values) {
 function coverage(observations) {
   const fields=counts(), screens=screenCounts(), rows=rowCounts();
   const sources={ocr:0,legacy:0,missing:0};
+  const criticalFields={};
   for(const result of observations){
     for(const key of Object.keys(fields))fields[key]+=result.score[key];
     countImage(screens,rows,result);
     sources[result.source??'missing']++;
+    for(const {path:[field],status} of result.comparisons){
+      const label=raceSummary.has(field)||field==='詳細戦績'?'戦績':field;
+      if(label==='戦績'||critical.has(label))(criticalFields[label]??=counts())[status]++;
+    }
   }
-  return {images:observations.length,fields,screens,rows,sources};
+  return {images:observations.length,fields,criticalFields,screens,rows,sources};
 }
 
 export function checkOcrBatch(runs) {
