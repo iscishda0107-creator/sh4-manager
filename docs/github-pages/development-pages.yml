@@ -14,6 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       deploy: ${{ steps.source.outputs.deploy }}
+      revision: ${{ steps.source.outputs.revision }}
     steps:
       - id: source
         name: Select the latest successful develop build
@@ -99,3 +100,41 @@ jobs:
           exit 1
       - id: pages
         uses: actions/deploy-pages@v5.0.1
+      - name: Verify the deployed development site
+        env:
+          PUBLISHED_URL: ${{ steps.pages.outputs.page_url }}
+          REVISION: ${{ needs.prepare.outputs.revision }}
+        run: |
+          set -euo pipefail
+          expected='https://iscishda0107-creator.github.io/sh4-manager-dev/'
+          if [[ "${PUBLISHED_URL%/}/" != "$expected" || ! "$REVISION" =~ ^[a-f0-9]{40}$ ]]; then
+            echo "::error::Unexpected development site URL or source commit."
+            exit 1
+          fi
+          for attempt in {1..12}; do
+            published=$(curl --fail --silent --show-error --max-time 10 "${expected}revision.txt?commit=$REVISION" || true)
+            if [[ "$published" == "$REVISION" ]]; then
+              break
+            fi
+            sleep 5
+          done
+          if [[ "$published" != "$REVISION" ]]; then
+            echo "::error::The expected develop commit did not appear at the published URL."
+            exit 1
+          fi
+          version=$(curl --fail --silent --show-error --max-time 15 "${expected}release.js?commit=$REVISION")
+          grep -Fq '"channel":"development"' <<< "$version"
+          paths=(
+            index.html import.html navigation.js sw.js
+            vendor/profiled-worker.mjs vendor/ort-wasm-simd-threaded.jsep.wasm
+            models/versions.json models/PP-OCRv6_medium_det.tar models/PP-OCRv6_medium_rec.tar
+          )
+          for path in "${paths[@]}"; do
+            status=$(curl --silent --show-error --head --max-time 15 --retry 2 \
+              --output /dev/null --write-out '%{http_code}' "${expected}${path}?commit=$REVISION")
+            if [[ "$status" != 200 ]]; then
+              echo "::error::$path returned HTTP $status."
+              exit 1
+            fi
+          done
+          echo "Verified development release $REVISION at $expected"
