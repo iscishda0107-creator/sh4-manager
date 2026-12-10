@@ -197,6 +197,41 @@ function resolve(inspection,{text='',score=null,lines}={}){
  return outcome('',reading.candidate||ocrRaw?'text-review':'unknown','review');
 }
 
-const api={inspect,resolve,styles};
+function createPicker(input){
+ const doc=input.ownerDocument;
+ const label=doc.createElement('label'),select=doc.createElement('select');
+ label.textContent='一覧から選ぶ';
+ label.className='field running-style-choice';
+ input.classList.add('running-style-input');
+ select.setAttribute('aria-label','脚質を一覧から選ぶ');
+ const empty=doc.createElement('option');
+ empty.textContent='脚質を選択';
+ empty.value='';
+ empty.disabled=true;
+ select.append(empty);
+ for(const [name,options] of [['基本脚質',styles.basic],['特殊脚質',styles.special]]){
+  const group=doc.createElement('optgroup');
+  group.label=name;
+  for(const style of options){
+   const option=doc.createElement('option');
+   option.textContent=style;
+   group.append(option);
+  }
+  select.append(group);
+ }
+ const sync=()=>{
+  select.value=styles.basic.includes(input.value)||styles.special.includes(input.value)?input.value:'';
+ };
+ input.addEventListener('input',sync);
+ select.onchange=()=>{
+  input.value=select.value;
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+ };
+ sync();
+ label.append(select);
+ return label;
+}
+
+const api={inspect,resolve,styles,createPicker};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.SH4RunningStyle=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

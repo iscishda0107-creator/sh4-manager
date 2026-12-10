@@ -165,6 +165,7 @@ function edit(record,idx=null,warnings=[]){
    if(key==='勝率'||key==='連対率')input.inputMode='decimal';
    inputs.set(key,input);
    grid.append(row);
+   if(key==='脚質'&&window.SH4RunningStyle?.createPicker)grid.append(window.SH4RunningStyle.createPicker(input));
   }
   return grid;
  }
@@ -174,7 +175,7 @@ function edit(record,idx=null,warnings=[]){
   p.append(group);
   return group;
  }
- const basic=['馬名','状態','性別','世代数','年齢区分','毛色','馬体重','獲得賞金','脚質','強さコメント'];
+ const basic=['馬名','状態','性別','世代数','年齢区分','毛色','馬体重','獲得賞金','強さコメント','脚質'];
  p.append(editorFields(basic));
  section('適性・特性',editorFields(['距離',...M.apt,'気性','ベスト馬体重','特性']));
  section('タイトル・戴冠',editorFields(['獲得タイトル','戴冠情報','主な勝鞍']));

@@ -46,3 +46,12 @@ test('offline owner management shell does not replace OCR pages or unrelated req
   assert.equal(sw.request(scope,'navigate','POST'),undefined);
   assert.equal(sw.request(scope,'cors'),undefined);
 });
+
+test('offline owner management can load the versioned scripts referenced by its page', async () => {
+  const html=fs.readFileSync(require.resolve('../site/index.html'),'utf8');
+  const scripts=[...html.matchAll(/<script src="([^"]+)"/g)].map(match=>match[1]);
+  assert.ok(scripts.some(path=>path.startsWith('running-style.js?')));
+  const sw=serviceWorker(async()=>{throw Error('offline');});
+  for(const path of scripts)assert.equal(await sw.request(scope+path,'cors'),sw.cached,path);
+  assert.deepEqual(sw.matches,scripts.map(path=>scope+path));
+});
