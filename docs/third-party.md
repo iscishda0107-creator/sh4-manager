@@ -12,4 +12,8 @@
 | js-yaml | 画面側は依存関係の4.3.3、ビルド済みワーカー側はソースマップに記載された4.1.1。各版のMIT本文を配布。[ワーカー内の4.1.1](https://github.com/nodeca/js-yaml/blob/4.1.1/LICENSE) |
 | Tesseract.js 6.0.1 | 補助OCRを選んだ場合のみ、クライアントがCDNからライブラリや言語データを取得する。SH4の配信物には同梱しない。npm配布と対応するライセンスを照合した。[Tesseract.jsのライセンス](https://github.com/naptha/tesseract.js/blob/9d9b666ad5d253451857f4085763e2a9586e984f/LICENSE.md) |
 
-正式公開前に、OpenCVの内蔵WASMを生成したコンパイラのランタイム配布物について、対象版と実際に同梱された通知を引き続き照合する。SDKやモデルを更新した場合は、組み込まれる版と配布通知を再確認する。
+### OpenCVのEmscriptenランタイム
+
+ワーカーに入るOpenCVをnpmパッケージと照合し、内蔵WASMがOpenCV公式ドキュメントの配布物とバイト単位で一致することを確認した。WASMのSHA-256は `fe8e126d8c3e517bcb0e0c6401dbd6a714f4cd8d78705e6a3edbc7c813a0aae3`。埋め込まれたビルド情報には `4_x-contrib_docs-lin64` のソースパスと `/opt/emsdk-portable/upstream` のコンパイラがある。 [OpenCV公式の配布物](https://docs.opencv.org/4.10.0/opencv.js)
+
+OpenCVのドキュメントビルド設定は `docs-js:18.04` を使い、対応するワーカーは `1.39.0-upstream` を指定する。このSDKの依存情報が指すEmscriptenのリビジョンから、Emscripten、musl、compiler-rt、libc++、libc++abi、libunwindのライセンスと利用可能な帰属情報を配布する。SDKやモデルを更新した場合は、組み込まれる版と配布通知を再確認する。 [ドキュメントビルド設定](https://github.com/opencv-infrastructure/opencv-master-config/blob/0b899722f62530c9fd9dcac913b0e27373f34589/config/factory_docs.py) · [SDKの指定](https://github.com/opencv-infrastructure/opencv-worker-config/blob/88c4f5da4e8757e521171a1637401d81f127b308/images/docs-js--18.04/tools/env.sh) · [SDKの依存情報](https://chromium.googlesource.com/emscripten-releases/+/d57bfdd6d43181501bbd3fab502d57c9073ceb49/DEPS) · [配布する通知](../site/licenses/opencv-emscripten-runtime.txt)
