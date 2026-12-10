@@ -926,13 +926,13 @@ async function refreshBackupReminder(){
   timestamp.dateTime=date?.toISOString()??'';
   timestamp.textContent=date?.toLocaleString('ja-JP')??'';
  }
+ const ageWarning=date&&Date.now()-date.getTime()>=backupInterval?'前回の書き出しから30日以上たっています。':'';
  const show=text=>{
-  target.textContent=text;
-  target.hidden=!text;
+  target.textContent=[ageWarning,text].filter(Boolean).join(' ');
+  target.hidden=!target.textContent;
  };
- if(!horses.length){show('');return;}
- if(!date){show('この端末にバックアップの書き出し記録がありません。');return;}
- if(Date.now()-date.getTime()>=backupInterval){show('前回の書き出しから30日以上たっています。');return;}
+ if(!date){show(horses.length?'この端末にバックアップの書き出し記録がありません。':'');return;}
+ if(!storageOK){show('現在の馬データを確認できません。');return;}
  const unverified='現在のデータの書き出し記録を確認できません。';
  try{
   const record=JSON.parse(localStorage.getItem(backupSnapshotKey));
