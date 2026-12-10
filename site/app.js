@@ -303,7 +303,7 @@ function horseStyle(value){
   大逃げ:['green',[0]],まくり:['green',[2]],自在:['green',[0,1,2,3]],
  };
  const style=E('div',undefined,'horse-style');
- const pattern=marks[value];
+ const pattern=Object.hasOwn(marks,value)?marks[value]:null;
  if(pattern){
   const [color,positions]=pattern;
   const symbols=E('span',undefined,'style-marks');
@@ -406,7 +406,7 @@ function horsePedigree(horse){
  view.append(E('h3','血統'));
  for(const [label,id] of [['父',horse.父],['母',horse.母]]){
   const linked=horses.find(item=>item.id===id),line=E('p',label+' ');
-  line.append(linked?B(linked.馬名,()=>detail(linked.id)):E('span','未登録','muted'));
+  line.append(linked?B(linked.馬名,()=>detail(linked.id),'pedigree-parent'):E('span','未登録','muted'));
   view.append(line);
  }
  view.append(B('系統樹',()=>tree(horse.id)));
