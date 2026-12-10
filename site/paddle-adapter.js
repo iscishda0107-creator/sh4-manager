@@ -52,7 +52,7 @@ async function fallbackToWasm(attempt, eligible, fallback) {
 }
 async function create(version,onResult=()=>{},onInitialization=()=>{},options={}){
  const started=performance.now();
- const {PaddleOCR}=await import(new URL('vendor/paddleocr.mjs',base).href);
+ const {PaddleOCR}=await import(new URL('vendor/paddleocr.mjs?v=2',base).href);
  if(!PaddleOCR?.create)throw Error('PaddleOCR SDKをロードできません');
  if(version!=='PP-OCRv6-medium')throw Error('未対応モデル');
  const importMs=Math.round(performance.now()-started);
