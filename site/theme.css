@@ -42,7 +42,7 @@ label{color:var(--app-muted)}
 .style-marks .red{color:#ff747f}
 .style-marks .green{color:#66dc91}
 .detail-actions{margin-top:10px}
-.detail-tabs{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:10px 0}
+.detail-tabs{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:10px 0}
 .detail-tabs button{font-size:13px;padding-inline:3px}
 .detail-view{margin:10px 0;padding:9px}
 .detail-view h3{margin:8px 2px}
@@ -63,12 +63,16 @@ label{color:var(--app-muted)}
 .race-grade[data-grade="2"]{background:#16416d}.race-grade[data-grade="3"]{background:#223759}
 .race-grade[data-grade="4"]{background:#593841}.race-grade[data-grade="5"]{background:#244a42}
 .race-grade[data-grade="6"]{background:#354259}.race-grade[data-grade="7"]{background:#394555}
-.title-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;list-style:none;padding:0;margin:6px 0 12px}
-.title-tiles li{display:grid;place-items:center;padding:6px 3px;min-height:32px;border:1px solid #415776;border-radius:5px;text-align:center;font-size:12px;color:var(--app-muted);overflow-wrap:anywhere}
+.title-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;list-style:none;padding:0;margin:6px 0 12px}
+.title-tiles li{display:grid;place-items:center;padding:6px 3px;min-height:32px;border:1px solid #415776;border-radius:5px;text-align:center;font-size:clamp(10px,3.2vw,12px);line-height:1.3;color:var(--app-muted);overflow-wrap:anywhere}
 .title-tiles .title-earned{background:#f4c872;border-color:#ffde98;color:#30220b;font-weight:700}
 .multiline{white-space:pre-line;overflow-wrap:anywhere}
 .apt-table th{width:26%}
 .apt-table td{width:24%}
-.apt-high{color:#9fcaff;font-weight:700}
-.pedigree-parent{max-width:100%;overflow-wrap:anywhere}
-@media (min-width:420px){.title-tiles{grid-template-columns:repeat(4,minmax(0,1fr))}.detail-view{padding:14px}}
+.apt-rank-high{color:#ffe0a1;font-weight:800}
+.apt-rank-gold{color:#e1be79;font-weight:750}
+.apt-rank-blue{color:#a3d0ff;font-weight:700}
+.apt-rank-white{color:#f0f4fa;font-weight:650}
+.apt-rank-light{color:#d1dce9}
+.apt-rank-muted{color:#a5b4c9}
+@media (min-width:420px){.detail-view{padding:14px}}
