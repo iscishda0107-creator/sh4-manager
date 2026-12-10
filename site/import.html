@@ -21,11 +21,17 @@ button[hidden]{display:none}
 .run-timing dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .style-fields{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .running-style-input,.running-style-choice select{font-size:16px;min-width:0}
+.merge-card{margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:10px;overflow-wrap:anywhere}
+.merge-card>summary,#merge-review>summary{font-weight:600;padding:9px 0}
+.merge-card li,.merge-missing li{margin:6px 0;overflow-wrap:anywhere}
+.merge-source-actions{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px}
+.entry-jump{padding:10px 0;border:0;background:none;color:var(--accent);text-decoration:underline}
+.merge-values{white-space:pre-line}
 </style></head><body><main><div class="tag">UNOFFICIAL • SH4 IMPORT v01</div><a href="index.html" style="color:var(--accent)">← 所有馬管理に戻る</a><h1>スクショ取り込み</h1><p class="muted">画像から所有馬の登録候補を抽出し、確認した候補を管理画面へ渡します。</p><section><h2>01　スクリーンショット</h2><input id="files" type="file" accept="image/*" multiple><label class="pick" for="files">＋ 画像を選択（複数可）</label><div id="queue" class="empty">画像を選んでください</div><p><small>画面種類は自動判定。必要なら画像ごとに指定できます。標準モードは大きなOCR用画像のサイズを抑え、短時間の打ち切りや同一領域の自動再試行を行いません。読み取りが不十分な場合は精密モードを選べます。画像は元のサイズ推奨。</small></p><label class="field">認識エンジン<select id="engine"><option value="medium" selected>PP-OCRv6 medium（RapidAIモデル・端末内）</option><option value="tesseract">Tesseract（補助用）</option></select></label><p class="muted"><small>認識はブラウザ内で行います。初回はモデルと実行ライブラリを取得します（圧縮前で約176MB）。画像は外部OCRサービスに送信しません。</small></p><label class="field">認識モード<select id="mode"><option value="fast">標準（大きい領域の文字検出を高速化）</option><option value="precision">精密（従来画質・不足項目補完）</option></select></label><label><input id="reuse" type="checkbox"> 同じ画像の認識結果を再利用（このページ内のみ）</label><div class="actions"><button class="primary" id="retry" disabled hidden>未処理・失敗分だけ再試行</button><button class="primary" id="start" disabled>認識を開始</button><button id="stop" disabled>中止</button><button id="clear">クリア</button></div><progress id="progress" max="100" value="0"></progress><p id="status" role="status" aria-live="polite">待機中</p><dl id="run-timing" class="run-timing" aria-label="今回の処理時間" hidden>
  <div><dt>全体</dt><dd id="run-elapsed"></dd></div>
  <div><dt>初期化</dt><dd id="run-initialization"></dd></div>
  <div><dt>画像処理など</dt><dd id="run-processing"></dd></div>
-</dl><p class="muted"><small>HTTPSの静的ホスティングに配置して利用します。自宅PCや課金設定は不要。モデルの取得や認識には通信・端末メモリが必要です。読み込みエラー時は結果を確認してください。</small></p></section><section><h2>02　認識結果</h2><p class="muted">空欄は未認識。結果は編集できます。馬名のない画面は対象馬名を手入力してください。馬名が完全一致する候補は統合プレビューで確認できます。同名馬・矛盾は確認してください。</p><div id="merged"></div><div id="results"><div class="empty">結果はここに表示されます</div></div><div class="actions"><button class="primary" id="transfer" disabled>確認候補を管理画面へ</button><button id="export" disabled>検証結果をJSON保存</button><button id="copy" disabled>結果をコピー</button></div></section><footer>非公式・個人用試作版。セガの公式サービスとは無関係です。OCRモデルはRapidAIのPP-OCRv6 medium。ブラウザでの実行にはPaddleOCR.jsを使用します。</footer></main>
+</dl><p class="muted"><small>HTTPSの静的ホスティングに配置して利用します。自宅PCや課金設定は不要。モデルの取得や認識には通信・端末メモリが必要です。読み込みエラー時は結果を確認してください。</small></p></section><section><h2>02　認識結果</h2><p class="muted">出典画像と認識結果を照らし合わせてください。空欄は未認識です。画像ごとに認識結果を修正できます。</p><div id="merged"></div><div id="results"><div class="empty">結果はここに表示されます</div></div><div class="actions"><button class="primary" id="transfer" disabled>確認候補を管理画面へ</button><button id="export" disabled>検証結果をJSON保存</button><button id="copy" disabled>結果をコピー</button></div></section><footer>非公式・個人用試作版。セガの公式サービスとは無関係です。OCRモデルはRapidAIのPP-OCRv6 medium。ブラウザでの実行にはPaddleOCR.jsを使用します。</footer></main>
 <dialog id="original-viewer" class="original-viewer" aria-labelledby="original-title" aria-describedby="original-filename">
  <h2 id="original-title">元画像</h2>
  <p id="original-filename" class="muted original-filename"></p>
@@ -75,7 +81,7 @@ function ui(){ $('mode').disabled=busy;$('engine').disabled=busy;$('reuse').disa
  start.classList.toggle('primary',!hasResults);
  retry.hidden=!hasResults||!retryItems().length;
  retry.disabled=busy||retry.hidden;
- document.querySelectorAll('#queue select,#queue button,#results input,#results textarea,#results select,#results button').forEach(e=>e.disabled=busy);
+ document.querySelectorAll('#queue select,#queue button,#merged button,#results input,#results textarea,#results select,#results button').forEach(e=>e.disabled=busy);
  const selected=new Set(queue.map(item=>item.url));
  document.querySelectorAll('[data-precision-url]').forEach(button=>button.hidden=!selected.has(button.dataset.precisionUrl));
 }
@@ -328,15 +334,18 @@ function traitCandidate(s){let t=compact(s);if(!t)return '';if(traitDict.include
 function winLines(lines){let arr=lines.map(x=>({raw:x,bullet:/^[・･•·∙・\-]/.test(x),value:winName(x.replace(/^[・･•·∙・\-\s]+/,''))})).filter(x=>x.value);let last=-1;arr.forEach((x,i)=>{if(x.bullet||!x.value.includes('要確認')||x.value.includes('候補・要確認'))last=i;});return {values:arr.slice(0,last+1).map(x=>x.value),excluded:arr.slice(last+1).map(x=>x.raw)};}
 
 function entryWarnings(r,e){let out=[];for(const [k,v] of Object.entries(e)){if(k==='詳細戦績')continue;if(v===''&&!(k==='獲得タイトル'&&e.獲得タイトル件数==='0')&&!['戴冠情報','特性','主な勝鞍'].includes(k)&&!(r.type.startsWith('hall')&&k==='馬体重')&&!(k==='状態'&&['detail','titles','apt'].includes(r.type)))out.push(k+'：未認識');else if(typeof v==='string'&&v.includes('要確認'))out.push(k+'：候補を確認');}if(e.詳細戦績)out.push(...checkStats(e));if(['titles','hallStats'].includes(r.type)&&!e.戴冠情報&&!r.diagnostics?.titleTail?.skipped)out.push('戴冠情報：未掲載または未認識');if(['apt','hallApt'].includes(r.type))out.push('特性：'+(e.特性?'原画像と照合してください':'未掲載または未認識'));return out;}
-function mergeCandidates(){
+function sourceLabel(result,imageIndex,entryIndex){
+ return `画像 ${imageIndex+1} ${result.file}`+(result.type==='list'?` / 一覧 ${entryIndex+1}`:'');
+}
+function groupedCandidates(){
  const entries=results.flatMap((r,imageIndex)=>(r.entries||[]).flatMap((info,i)=>{
   const name=compact(info.馬名);
   if(!validName(name))return [];
   const stage=['hallStats','hallApt'].includes(r.type)?'殿堂馬':['list','detail','apt','titles'].includes(r.type)?'所有馬':'';
-  const source=`画像 ${imageIndex+1} ${r.file}`+(r.type==='list'?` / 一覧 ${i+1}`:'');
+  const source=sourceLabel(r,imageIndex,i);
   const warnings=(r.notes||[]).filter(n=>(n.includes('要確認')||n.includes('候補を確認'))&&
    (r.type!=='list'||!/^一覧\d+ /.test(n)||n.startsWith(`一覧${i+1} `)));
-  return [{name,source,info,imageIndex,stage,file:r.file,warnings:[...entryWarnings(r,info),...warnings]}];
+  return [{name,source,info,imageIndex,entryIndex:i,stage,file:r.file,warnings:[...entryWarnings(r,info),...warnings]}];
  }));
  const groups=SH4.ocrGroups(entries);
  const nameCounts=new Map();
@@ -351,13 +360,103 @@ function mergeCandidates(){
   })));
   if(nameCounts.get(group[0].name)>1)warnings.add('同名の別候補があります。元画像と登録先を確認してください。');
   if(conflicts.length)warnings.add(`画像によって値が異なります。登録先の画面で反映する値を選べます（${conflicts.map(c=>c.項目).join('・')}）。`);
-  return {
+  const candidate={
    馬名:group[0].name,情報:info,画像:[...new Map(group.map(entry=>[entry.imageIndex,entry.file])).values()],
    要確認:[...warnings],...(stage?{画面区分:stage}:{}),...(conflicts.length?{矛盾:conflicts}:{}),
   };
+  return {candidate,sources:group};
  });
 }
-function renderMerged(){let root=$('merged');root.replaceChildren();if(!results.length)return;let missing=results.flatMap(r=>r.entries.filter(e=>!validName(compact(e.馬名))).map(()=>r.file));if(missing.length)root.append(el('p','統合できない画像：'+missing.join('、')+'（馬名を入力）','warn'));let group=mergeCandidates(),d=el('details'),s=el('summary',`同一馬の統合候補：${group.length}件（確認前）`);d.append(s,el('p','一致する馬名・基本情報をグループ化します。画像別結果の編集が反映されます。画像間で異なる値は管理画面に渡してから選べます。','muted'));const pairs=findSimilar(group);if(pairs.length){d.append(el('h3','同一馬の可能性（自動統合しない）'));for(const pair of pairs){let line=el('div',undefined,'line');line.append(el('p',`${pair.馬名1} ↔ ${pair.馬名2}：${pair.根拠.join('・')}`,'warn'),el('small','元画像を見比べ、画像別結果の馬名を正しい名前に修正してください。'));d.append(line);}}for(const g of group){d.append(el('h3',g.馬名+' / '+g.画像.length+'画像'));for(const n of g.要確認)d.append(el('p',n,'warn'));d.append(el('pre',JSON.stringify(g.情報,null,2)));}root.append(d);}
+function mergeCandidates(){return groupedCandidates().map(({candidate})=>candidate);}
+function resultEntryId(imageIndex,entryIndex){return `ocr-entry-${imageIndex+1}-${entryIndex+1}`;}
+function entryJump(imageIndex,entryIndex,missingName=false){
+ const button=el('button',missingName?'馬名を入力':'候補の入力欄へ','entry-jump');
+ button.type='button';
+ button.disabled=busy;
+ button.onclick=()=>{
+  const entry=$(resultEntryId(imageIndex,entryIndex));
+  if(!entry)return;
+  const field=missingName?entry.querySelector('[data-horse-name]'):null;
+  (field||entry.querySelector('h3')).focus();
+ };
+ return button;
+}
+function mergedSource({imageIndex,entryIndex,source}){
+ const row=el('li'),result=results[imageIndex];
+ const description=el('span',source+' ・ '+(types[result.type]||result.type));
+ const actions=el('div',undefined,'merge-source-actions');
+ actions.append(entryJump(imageIndex,entryIndex));
+ if(result.url)actions.append(originalImageLink(result,'出典画像を開く'));
+ row.append(description,actions);
+ return row;
+}
+function mergedConflict({項目,候補}){
+ const detail=el('details'),options=el('ul');
+ for(const {値,出典} of 候補){
+  const row=el('li',出典.join(' ・ '));
+  if(項目==='戦績'){
+   for(const [field,value] of Object.entries(値)){
+    if(field!=='詳細戦績')row.append(el('p',`${field} ${value}`));
+    else for(const result of value)row.append(el('p',`${result.グレード} ${SH4.counts.map(key=>result[key]||'―').join(' / ')}`));
+   }
+  }else row.append(el('p',値||'なし','merge-values'));
+  options.append(row);
+ }
+ detail.append(el('summary',`画像ごとの${項目}`),options);
+ return detail;
+}
+function renderMerged(){
+ const root=$('merged'), previous=root.querySelector('#merge-review');
+ const openCards=new Set([...root.querySelectorAll('.merge-card[open]')].map(card=>card.dataset.sources));
+ root.replaceChildren();
+ if(!results.length)return;
+ const missing=el('ul',undefined,'merge-missing');
+ results.forEach((result,imageIndex)=>result.entries.forEach((entry,entryIndex)=>{
+  if(validName(compact(entry.馬名)))return;
+  const row=el('li',sourceLabel(result,imageIndex,entryIndex));
+  row.append(el('br'),entryJump(imageIndex,entryIndex,true));
+  missing.append(row);
+ }));
+ if(missing.children.length)root.append(el('p','馬名を確認する候補','warn'),missing);
+ const groups=groupedCandidates();
+ if(!groups.length)return;
+ const review=el('details');
+ review.id='merge-review';
+ review.open=previous?.open??true;
+ review.append(el('summary',`登録候補と出典（${groups.length}件）`));
+ const pairs=findSimilar(groups.map(({candidate})=>candidate));
+ if(pairs.length){
+  review.append(el('h3','馬名が似ている候補'));
+  const list=el('ul');
+  for(const pair of pairs)list.append(el('li',`${pair.馬名1} ↔ ${pair.馬名2}（${pair.根拠.join('・')}）`,'warn'));
+  review.append(list);
+ }
+ for(const {candidate,sources} of groups){
+  const card=el('details',undefined,'merge-card');
+  card.dataset.sources=sources.map(({imageIndex,entryIndex})=>resultEntryId(imageIndex,entryIndex)).join(' ');
+  card.open=openCards.has(card.dataset.sources)||(!previous&&groups.length===1);
+  const {性別,世代数,毛色}=candidate.情報;
+  const label=[candidate.馬名,candidate.画面区分,世代数?`${世代数}代`:'',性別,毛色,`${candidate.画像.length}画像`,candidate.要確認.length?'要確認':''].filter(Boolean).join(' ・ ');
+  card.append(el('summary',label));
+  const list=el('ul');
+  list.append(...sources.map(mergedSource));
+  card.append(list);
+  if(candidate.矛盾?.length){
+   card.append(el('p','画像ごとに値が異なります。管理画面で採用する値を選べます。','warn'),...candidate.矛盾.map(mergedConflict));
+  }
+  if(candidate.要確認.length){
+   const details=el('details'),warnings=el('ul');
+   warnings.append(...candidate.要確認.map(note=>el('li',note,'warn')));
+   details.append(el('summary',`確認が必要な内容（${candidate.要確認.length}件）`),warnings);
+   card.append(details);
+  }
+  const details=el('details');
+  details.append(el('summary','統合した項目'),el('pre',JSON.stringify(candidate.情報,null,2)));
+  card.append(details);
+  review.append(card);
+ }
+ root.append(review);
+}
 function fullTitleGrid(c,y){
  const p=pixels(c),activeTitles=[];
  let matched=0,total=0,index=0,ambiguousColor=false,colorCertain=true;
@@ -518,8 +617,8 @@ r.entries.push(e);return r;}
 const originalViewer=$('original-viewer'), originalScroll=$('original-scroll');
 const originalImage=$('original-image'), originalZoom=$('original-zoom'), originalError=$('original-error');
 let originalOpener;
-function originalImageLink(result){
- const link=el('a','元画像を開く','original-link');
+function originalImageLink(result,label='元画像を開く'){
+ const link=el('a',label,'original-link');
  link.href=result.url;
  link.target='_blank';
  link.rel='noopener';
@@ -671,21 +770,25 @@ function precisionControls(result,article){
  controls.append(actions);
  return controls;
 }
-function renderImportEntry(result,entry,index){
+function renderImportEntry(result,entry,index,imageIndex){
  const block=el('div',undefined,'line');
+ block.id=resultEntryId(imageIndex,index);
  const fields=el('div',undefined,'fields'),warnings=el('div');
  function showWarnings(){
   const stats=new Set(entry.詳細戦績?checkStats(entry):[]);
   const messages=entryWarnings(result,entry).filter(warning=>!stats.has(warning));
   warnings.replaceChildren(...messages.map(warning=>el('p',warning,'warn')));
  }
- block.append(el('h3',`登録候補 ${index+1}`));
+ const heading=el('h3',`登録候補 ${index+1}`);
+ heading.tabIndex=-1;
+ block.append(heading);
  for(const [key,value] of Object.entries(entry)){
   if(key==='詳細戦績')continue;
   const multiple=['獲得タイトル','戴冠情報','主な勝鞍','特性'].includes(key);
   const label=el('label',key,'field'+(multiple||key==='馬名'?' wide':''));
   const input=el(multiple?'textarea':'input');
   if(!multiple)input.type='text';
+  if(key==='馬名')input.dataset.horseName='';
   input.value=value??'';
   input.placeholder='未認識・未登録';
   input.oninput=()=>{
@@ -712,7 +815,7 @@ function renderResults(){
  root.replaceChildren();
  renderMerged();
  if(!results.length)root.append(el('div','結果はここに表示されます','empty'));
- for(const result of results){
+ for(const [imageIndex,result] of results.entries()){
   const article=el('article'),head=el('div',undefined,'result-head');
   const image=previewImage(result.url,'元画像'),text=el('div');
   const timing=result.elapsedSeconds==null?'':` / ${result.elapsedSeconds}秒・OCR ${result.ocrCalls}回`;
@@ -722,7 +825,7 @@ function renderResults(){
   article.append(head);
   if(result.url&&result.entries.length)article.append(precisionControls(result,article));
   for(const note of result.notes||[])article.append(el('p',note,'warn'));
-  result.entries.forEach((entry,index)=>article.append(renderImportEntry(result,entry,index)));
+  result.entries.forEach((entry,index)=>article.append(renderImportEntry(result,entry,index,imageIndex)));
   const diagnostic=el('details');
   diagnostic.append(el('summary','全文OCR・診断情報'),el('pre',result.raw||'（なし）'));
   for(const data of [result.diagnostics,result.profile,result.titleRegions?.length?result.titleRegions:null]){
@@ -875,7 +978,7 @@ $('start').onclick=()=>{
  return runRecognition(queue,false);
 };
 $('retry').onclick=()=>runRecognition(retryItems(),true);
-function json(){return JSON.stringify({version:'sh4-import-medium-v01',engine,baseline:'v11',pipeline:'v39',timing:runStats,exportedAt:new Date().toISOString(),mergedCandidates:mergeCandidates(),possibleMatches:findSimilar(mergeCandidates()),results:results.map(({url,stylePreview,...r})=>r)},null,2);}
+function json(){const candidates=mergeCandidates();return JSON.stringify({version:'sh4-import-medium-v01',engine,baseline:'v11',pipeline:'v40',timing:runStats,exportedAt:new Date().toISOString(),mergedCandidates:candidates,possibleMatches:findSimilar(candidates),results:results.map(({url,stylePreview,...r})=>r)},null,2);}
 $('transfer').onclick=()=>{try{const candidates=mergeCandidates();if(!candidates.length)throw Error('馬名を確認してください');const key=SH4.storageKeys.draft;const previous=JSON.parse(sessionStorage.getItem(key)||'[]');sessionStorage.setItem(key,JSON.stringify([...previous,...candidates]));location.href='index.html';}catch(e){$('status').textContent='候補を渡せません：'+e.message;}};
 $('export').onclick=()=>{let u=URL.createObjectURL(new Blob([json()],{type:'application/json'})),a=el('a');a.href=u;a.download='SH4_import_medium_v01_'+engine+'_results.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(json());$('status').textContent='結果をコピーしました';}catch{let a=el('textarea');a.value=json();document.body.append(a);a.select();let ok=document.execCommand('copy');a.remove();$('status').textContent=ok?'結果をコピーしました':'コピーできません。JSON保存を使用してください。';}};renderQueue();renderResults();
