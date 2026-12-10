@@ -99,7 +99,7 @@
 
 ## 配布と保守
 
-- Pages の公開元は **GitHub Actions**。正式公開はユーザー承認後に `main` の検証済みタグを [SH4 Manager Pages](../.github/workflows/pages.yml) で手動指定する。開発版は専用のGitHub Pagesを準備し、Cloudの別オリジンプレビューを暫定利用する。 [正式公開と開発版](release.md)
+- Pages の公開元は **GitHub Actions**。正式公開はユーザー承認後に `main` の検証済みタグを [SH4 Manager Pages](../.github/workflows/pages.yml) で手動指定する。開発版は専用のGitHub Pagesに配信する。Cloudの別オリジンプレビューは作業中の確認に利用できる。 [開発版](https://iscishda0107-creator.github.io/sh4-manager-dev/) [正式公開と開発版](release.md)
 - CI は Node.js 22 で依存関係をインストールして単体テストを実行する。ブラウザ用 OCR をビルドし、`prepare_models.py` が RapidAI の重みを取得して SHA-256 を確認する。PaddlePaddle の固定リビジョンの設定とあわせて `site/models/` に配置する。
 - オフラインの管理画面に使うファイルは、配信先とリリース番号ごとにキャッシュする。更新が有効になるまで使用中の版を保持し、新しいService Workerが有効になった時点で同じ配信先の古い画面用キャッシュを整理する。
 - 生成したモデルとランタイムは Git に入れない。Actions が `site/` をアーティファクトとしてアップロードし、GitHub API で参照可能になってから公開する。この待機処理は初回公開で発生したアップロード直後の参照失敗への対策。
