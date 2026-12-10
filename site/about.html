@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ja">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+ <meta name="theme-color" content="#10151e">
+ <title>利用ガイド・配布情報 | SH4 育成管理</title>
+ <link rel="icon" href="icon.svg" type="image/svg+xml">
+ <link rel="stylesheet" href="theme.css?v=2">
+ <style>
+  :root{font:16px/1.65 system-ui,sans-serif;color-scheme:dark}
+  main{max-width:44rem;margin:auto;padding-top:20px}
+  a{color:var(--app-link);overflow-wrap:anywhere}
+  nav{display:flex;gap:8px 16px;flex-wrap:wrap}
+  nav a{padding:7px 0}
+  section{padding:0 12px 8px;border-top:1px solid var(--app-line)}
+  li{margin:6px 0}
+  h1{font-size:24px}
+  h2{font-size:19px}
+ </style>
+</head>
+<body>
+ <main>
+  <a href="index.html">← 所有馬管理へ</a>
+  <h1>利用ガイド・配布情報</h1>
+  <nav aria-label="ページ内の項目">
+   <a href="#guide">使い方</a>
+   <a href="#privacy">プライバシー</a>
+   <a href="#licenses">ライセンス</a>
+  </nav>
+  <section id="guide">
+   <h2>使い方</h2>
+   <ol>
+    <li>「スクショ取り込み」で画像を選び、認識を開始します。初回はOCRモデルと実行ファイルを取得するため、通信と準備時間が必要です。</li>
+    <li>「登録候補と出典」で元画像と認識結果を照合します。特に馬名や要確認の項目を見直し、必要な欄を修正します。</li>
+    <li>候補を管理画面へ渡し、新規登録または更新先を選んで保存します。</li>
+   </ol>
+   <p>「バックアップ」から血統を含む全馬データのJSONを書き出せます。復元前に現在のデータも書き出し、入れ替えるファイル名と頭数を確認してください。最終書き出し日時は端末で操作した日時を示します。</p>
+  </section>
+  <section id="privacy">
+   <h2>プライバシー</h2>
+   <p>画像認識はブラウザ内で行います。認識用に画像や馬データを外部APIへ送信する機能はありません。馬データは使っているブラウザに保存され、アプリ内のログインは不要です。</p>
+   <p>アプリやモデルの取得時は配信先に接続します。補助OCRを選ぶと、ブラウザは外部配信先からライブラリや言語データを取得します。バックアップを共有したときは、利用者がOSの共有先を選びます。</p>
+   <p>端末の交換やブラウザの保存データ消去に備え、バックアップは端末とは別の場所にも保管できます。開発版と正式版の保存領域は分かれています。</p>
+  </section>
+  <section id="licenses">
+   <h2>ライセンス</h2>
+   <p>SH4 育成管理は個人用の非公式アプリです。</p>
+   <ul>
+    <li>RapidAIのPP-OCRv6 medium検出・認識モデル。同梱された設定とONNX重みをブラウザ内で使用します。 <a href="rapidai-model-license.txt">Apache-2.0ライセンス</a></li>
+    <li>PaddleOCR.js 0.4.2。ワーカーでの実行、モデル展開と起動、認識経路をSH4用に調整しています。 <a href="licenses/paddleocr.txt">Apache-2.0ライセンス</a></li>
+    <li>ONNX Runtime Web 1.24.3。 <a href="licenses/onnx-runtime.txt">MITライセンス</a> ・ <a href="licenses/onnx-runtime-third-party.txt">第三者通知</a></li>
+    <li>OpenCV 4.10.0のブラウザ用ビルド。 <a href="licenses/opencv.txt">OpenCVのライセンス</a> ・ <a href="licenses/opencv-js-package.txt">npm配布のライセンス</a> ・ <a href="licenses/opencv-zlib.txt">zlib</a> ・ <a href="licenses/opencv-openjpeg.txt">OpenJPEG</a> ・ <a href="licenses/opencv-protobuf.txt">Protocol Buffers</a> ・ <a href="licenses/opencv-flatbuffers.txt">FlatBuffers</a></li>
+    <li>clipper-lib 6.4.2。 <a href="licenses/clipper-boost.txt">Boost Software License</a> ・ <a href="licenses/clipper-attribution.txt">著作権表示</a></li>
+    <li>js-yaml。 <a href="licenses/js-yaml-client.txt">画面側4.3.3のMITライセンス</a> ・ <a href="licenses/js-yaml-worker.txt">ワーカー内4.1.1のMITライセンス</a></li>
+    <li>補助OCRのTesseract.js 6.0.1。選択時に外部配信から取得します。 <a href="https://github.com/naptha/tesseract.js/blob/9d9b666ad5d253451857f4085763e2a9586e984f/LICENSE.md">配布元のライセンス</a></li>
+   </ul>
+  </section>
+ </main>
+</body>
+</html>

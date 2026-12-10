@@ -38,7 +38,8 @@ test('owner management switches from the public root or index URL to the cached 
   connected=false;
   assert.equal(await sw.request(scope+'?launch=offline'),sw.cached);
   assert.equal(await sw.request(scope+'index.html?launch=offline'),sw.cached);
-  assert.deepEqual(sw.matches,[scope+'index.html',scope+'index.html']);
+  assert.equal(await sw.request(scope+'about.html?launch=offline'),sw.cached);
+  assert.deepEqual(sw.matches,[scope+'index.html',scope+'index.html',scope+'about.html']);
 });
 
 test('offline owner management shell does not replace OCR pages or unrelated requests', () => {

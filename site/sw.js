@@ -3,10 +3,11 @@ if (!self.SH4Release.allowed) throw new Error('Development worker on the product
 const scope = new URL(self.registration.scope);
 const development=self.SH4Release.channel==='development';
 const prefix=development?`sh4-dev-shell:${scope.pathname}:`:'sh4-shell-';
-const CACHE=prefix+'v17';
+const CACHE=prefix+'v18';
 const index = new URL('index.html', scope);
-const shell = new Set([index.href, ...[
-  'app.js?v=15', 'release.js?v=1', 'model.js?v=7', 'titles.js?v=1', 'theme.css?v=1', 'running-style.js?v=5', 'manifest.webmanifest', 'icon.svg',
+const about = new URL('about.html', scope);
+const shell = new Set([index.href, about.href, ...[
+  'app.js?v=15', 'release.js?v=1', 'model.js?v=7', 'titles.js?v=1', 'theme.css?v=2', 'running-style.js?v=5', 'manifest.webmanifest', 'icon.svg',
 ].map(path => new URL(path, scope).href)]);
 
 self.addEventListener('install', event => {
@@ -24,8 +25,10 @@ self.addEventListener('activate', event => {
 function cachedShellUrl(request) {
   if (request.method !== 'GET') return null;
   const url = new URL(request.url);
-  if (request.mode === 'navigate' && url.origin === scope.origin &&
-      (url.pathname === scope.pathname || url.pathname === index.pathname)) return index.href;
+  if (request.mode === 'navigate' && url.origin === scope.origin) {
+    if (url.pathname === scope.pathname || url.pathname === index.pathname) return index.href;
+    if (url.pathname === about.pathname) return about.href;
+  }
   return shell.has(url.href) ? url.href : null;
 }
 

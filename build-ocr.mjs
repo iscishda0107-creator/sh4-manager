@@ -46,6 +46,7 @@ await build({
   platform: 'browser',
   external: ['fs', 'path'],
   minify: true,
+  banner: { js: '/* PaddleOCR.js modified for SH4. See ../licenses/paddleocr.txt. */' },
   legalComments: 'linked',
   plugins: [{
     name: 'ocr-worker-only-dependencies',
@@ -97,10 +98,11 @@ const extendedWorker = workerSource
     this.webgpuState = webgpuState;`);
 const extendedEntry = 'sh4-' + workerEntry;
 await writeFile(output + '/assets/' + extendedEntry,
+  '/* PaddleOCR.js worker modified for SH4. See ../../licenses/paddleocr.txt. */\n' +
   "import { recognizeRegions } from '../../ocr-direct.mjs?v=1';\n" + extendedWorker);
 await writeFile(
   output + '/profiled-worker.mjs',
-  `import ${JSON.stringify('./assets/' + extendedEntry + '?v=2')};
+  `import ${JSON.stringify('./assets/' + extendedEntry + '?v=3')};
 import { createModelCache } from '../ocr-model-cache.mjs?v=3';
 
 const modelCache = createModelCache(new URL('../', self.location.href), self, ${JSON.stringify(wasmVersion)});

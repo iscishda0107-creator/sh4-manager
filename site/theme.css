@@ -8,6 +8,7 @@ header{padding:0 0 12px;border-bottom:1px solid var(--app-line)}
 header button{flex-shrink:0}
 .eyebrow{color:var(--app-link)}
 small,.muted,footer{color:var(--app-muted)}
+footer a{color:var(--app-link)}
 .panel{background:var(--app-panel);border-color:var(--app-line)}
 button,a.action{background:#253b58;border-color:#577095}
 button.primary,a.primary,.tabs button[aria-pressed=true]{background:var(--app-blue);color:white;border-color:#408de7}
