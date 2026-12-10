@@ -11,5 +11,8 @@ test('all downloadable license notices are reachable from the distributed guide'
  const stored=fs.readdirSync(path.join(site,'licenses')).map(file=>'licenses/'+file);
  assert.deepEqual(links.sort(),[...stored,'rapidai-model-license.txt'].sort());
  for(const link of links)assert.ok(fs.readFileSync(path.join(site,link),'utf8').length>500,link);
- for(const page of ['index.html','import.html'])assert.match(fs.readFileSync(path.join(site,page),'utf8'),/href="about\.html"/);
+ assert.match(fs.readFileSync(path.join(site,'app.js'),'utf8'),/guide.href='about\.html'/);
+ for(const page of ['index.html','import.html','about.html']){
+  assert.match(fs.readFileSync(path.join(site,page),'utf8'),/src="navigation\.js\?v=\d+"/);
+ }
 });

@@ -1,10 +1,9 @@
 /* The release workflow replaces this metadata when publishing an approved tag. */
 (function(root){
  'use strict';
- const channel='development';
- const productionOrigin='https://iscishda0107-creator.github.io';
- root.SH4Release=Object.freeze({
-  channel,version:'1.0.0-dev.1',label:'開発版',
-  allowed:channel!=='development'||root.location?.origin!==productionOrigin,
- });
+ const metadata={"channel":"development","version":"1.0.0-dev.2","label":"開発版"};
+ const publicOrigin='https://iscishda0107-creator.github.io';
+ const publicPath=metadata.channel==='production'?'/sh4-manager/':'/sh4-manager-dev/';
+ const allowed=root.location?.origin!==publicOrigin||root.location.pathname?.startsWith(publicPath)===true;
+ root.SH4Release=Object.freeze({...metadata,allowed});
 })(globalThis);

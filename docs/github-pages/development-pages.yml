@@ -1,0 +1,101 @@
+name: SH4 development Pages
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 * * * *'
+permissions:
+  contents: read
+concurrency:
+  group: sh4-development-pages
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.repository == 'iscishda0107-creator/sh4-manager-dev'
+    runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.source.outputs.deploy }}
+    steps:
+      - id: source
+        name: Select the latest successful develop build
+        run: |
+          set -euo pipefail
+          latest=$(curl --fail --silent --show-error --retry 2 \
+            'https://api.github.com/repos/iscishda0107-creator/sh4-manager/actions/workflows/develop.yml/runs?branch=develop&event=push&status=success&per_page=1')
+          revision=$(jq -er '.workflow_runs | first | .head_sha' <<< "$latest")
+          [[ "$revision" =~ ^[a-f0-9]{40}$ ]]
+          published=$(curl --fail --silent --show-error --max-time 15 \
+            "https://iscishda0107-creator.github.io/sh4-manager-dev/revision.txt?commit=$revision" 2>/dev/null || true)
+          if [[ "$revision" == "$published" && "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
+            echo 'deploy=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo 'deploy=true' >> "$GITHUB_OUTPUT"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+      - if: steps.source.outputs.deploy == 'true'
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: iscishda0107-creator/sh4-manager
+          ref: ${{ steps.source.outputs.revision }}
+          persist-credentials: false
+      - if: steps.source.outputs.deploy == 'true'
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - if: steps.source.outputs.deploy == 'true'
+        name: Verify and build develop
+        env:
+          REVISION: ${{ steps.source.outputs.revision }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$REVISION" ]]
+          node --input-type=commonjs <<'JS'
+          const fs = require('node:fs');
+          const vm = require('node:vm');
+          const origin = 'https://iscishda0107-creator.github.io';
+          const getRelease = pathname => {
+            const sandbox = {location:{origin, pathname}};
+            vm.runInNewContext(fs.readFileSync('site/release.js','utf8'), sandbox);
+            return sandbox.SH4Release;
+          };
+          const development = getRelease('/sh4-manager-dev/index.html');
+          if (!development.allowed || development.channel !== 'development' || getRelease('/sh4-manager/index.html').allowed) {
+            throw new Error('The build must allow only the development Pages path on this origin.');
+          }
+          JS
+          npm ci
+          npm test
+          npm run build
+          python3 prepare_models.py
+          printf '%s\n' "$REVISION" > site/revision.txt
+      - if: steps.source.outputs.deploy == 'true'
+        uses: actions/upload-pages-artifact@v5.0.0
+        with:
+          path: site
+  deploy:
+    if: github.repository == 'iscishda0107-creator/sh4-manager-dev' && needs.prepare.outputs.deploy == 'true'
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - name: Confirm the Pages artifact is visible
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=github-pages"
+          for attempt in {1..12}; do
+            if gh api "$endpoint" --jq '.total_count > 0' | grep -qx true; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::GitHub did not list the uploaded Pages artifact."
+          exit 1
+      - id: pages
+        uses: actions/deploy-pages@v5.0.1

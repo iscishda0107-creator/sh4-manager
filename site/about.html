@@ -7,6 +7,7 @@
  <title>利用ガイド・配布情報 | SH4 育成管理</title>
  <link rel="icon" href="icon.svg" type="image/svg+xml">
  <link rel="stylesheet" href="theme.css?v=3">
+ <link rel="stylesheet" href="navigation.css?v=1">
  <style>
   :root{font:16px/1.65 system-ui,sans-serif;color-scheme:dark}
   main{max-width:44rem;margin:auto;padding-top:calc(20px + env(safe-area-inset-top))}
@@ -21,7 +22,6 @@
 </head>
 <body>
  <main>
-  <a href="index.html">← 所有馬管理へ</a>
   <h1>利用ガイド・配布情報</h1>
   <nav aria-label="ページ内の項目">
    <a href="#guide">使い方</a>
@@ -56,6 +56,9 @@
     <li>補助OCRのTesseract.js 6.0.1。選択時に外部配信から取得します。 <a href="https://github.com/naptha/tesseract.js/blob/9d9b666ad5d253451857f4085763e2a9586e984f/LICENSE.md">配布元のライセンス</a></li>
    </ul>
   </section>
+  <div class="page-parent"><a href="index.html#settings">設定へ</a></div>
  </main>
+ <script src="release.js?v=2"></script><script src="navigation.js?v=1"></script>
+ <script>SH4Nav.mount("settings");</script>
 </body>
 </html>

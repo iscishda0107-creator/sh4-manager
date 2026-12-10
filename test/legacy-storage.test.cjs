@@ -61,9 +61,17 @@ test('the development channel uses its own saved horses, draft and backup keys',
   vm.runInContext(model,preview);
   assert.equal(preview.SH4Release.allowed,true);
   assert.deepEqual({...preview.SH4.storageKeys},{horses:'sh4-dev-manager-v1',draft:'sh4-dev-import-draft-v1',backupDate:'sh4-dev-last-backup-v1',backupSnapshot:'sh4-dev-backup-snapshot-v1'});
-  const production=vm.createContext({location:{origin:'https://iscishda0107-creator.github.io'}});
-  vm.runInContext(release,production);
-  assert.equal(production.SH4Release.allowed,false);
+  const origin='https://iscishda0107-creator.github.io';
+  const deployedPreview=vm.createContext({location:{origin,pathname:'/sh4-manager-dev/index.html'}});
+  vm.runInContext(release,deployedPreview);
+  vm.runInContext(model,deployedPreview);
+  assert.equal(deployedPreview.SH4Release.allowed,true);
+  assert.deepEqual({...deployedPreview.SH4.storageKeys},{...preview.SH4.storageKeys});
+  for(const pathname of ['/sh4-manager/','/sh4-manager/sw.js','/sh4-manager-dev-copy/']){
+   const wrongPath=vm.createContext({location:{origin,pathname}});
+   vm.runInContext(release,wrongPath);
+   assert.equal(wrongPath.SH4Release.allowed,false);
+  }
   const old=new Map([['sh4-manager-v1:me','{"schema":1,"horses":[]}']]);
   assert.equal(preview.SH4.legacyRecords({getItem:key=>old.get(key)??null}).length,0);
 });
