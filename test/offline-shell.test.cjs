@@ -6,17 +6,19 @@ const vm = require('node:vm');
 const scope='https://example.test/sh4-manager/';
 const source=fs.readFileSync(require.resolve('../site/sw.js'),'utf8');
 
-function serviceWorker(fetchResource,channel='production'){
-  const handlers=new Map(), cached={source:'cache'}, matches=[],deleted=[];
+function serviceWorker(fetchResource,channel='production',version='1.0.0'){
+  const handlers=new Map(), cached={source:'cache'}, matches=[],deleted=[],installed=[],cacheReads=[];
   vm.runInNewContext(source,{
-    URL,fetch:fetchResource,importScripts:()=>{},
-    self:{SH4Release:{channel,allowed:true},registration:{scope},clients:{claim:async()=>{}},addEventListener:(type,fn)=>handlers.set(type,fn)},
-    caches:{match:async url=>{matches.push(url);return cached;},
+    URL,Request,fetch:fetchResource,importScripts:()=>{},
+    self:{SH4Release:{channel,version,allowed:true},registration:{scope},clients:{claim:async()=>{}},addEventListener:(type,fn)=>handlers.set(type,fn)},
+    caches:{match:async (url,{cacheName})=>{matches.push(url);cacheReads.push(cacheName);return cached;},
+      open:async name=>({addAll:async()=>installed.push(name)}),
       keys:async()=>['sh4-shell-v15','sh4-dev-shell:/sh4-manager/:v15','sh4-dev-shell:/another/:v15','sh4-ocr-models-v1:/sh4-manager/'],
       delete:async key=>deleted.push(key)},
   });
   return {
-    cached,matches,deleted,
+    cached,matches,deleted,installed,cacheReads,
+    install(){let task;handlers.get('install')({waitUntil:promise=>task=promise});return task;},
     activate(){let task;handlers.get('activate')({waitUntil:promise=>task=promise});return task;},
     request(url,mode='navigate',method='GET'){
       let response;
@@ -68,4 +70,19 @@ test('the development worker only cleans older development shells within its own
   await production.activate();
   assert.deepEqual(development.deleted,['sh4-dev-shell:/sh4-manager/:v15']);
   assert.deepEqual(production.deleted,['sh4-shell-v15']);
+});
+
+test('a waiting release installs in its own shell cache and the active worker keeps its fallback', async () => {
+  const offline=async()=>{throw Error('offline');};
+  const active=serviceWorker(offline,'production','1.0.0');
+  const waiting=serviceWorker(offline,'production','1.0.1');
+  await active.install();
+  await waiting.install();
+  assert.equal(active.installed.length,1);
+  assert.equal(waiting.installed.length,1);
+  assert.notEqual(active.installed[0],waiting.installed[0]);
+
+  assert.equal(await active.request(scope),active.cached);
+  assert.deepEqual(active.cacheReads,active.installed);
+  assert.deepEqual(waiting.deleted,[]);
 });

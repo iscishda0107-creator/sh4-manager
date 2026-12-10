@@ -3,7 +3,8 @@ if (!self.SH4Release.allowed) throw new Error('Development worker on the product
 const scope = new URL(self.registration.scope);
 const development=self.SH4Release.channel==='development';
 const prefix=development?`sh4-dev-shell:${scope.pathname}:`:'sh4-shell-';
-const CACHE=prefix+'v18';
+// A worker waiting to activate must not replace the active release's offline files.
+const CACHE=`${prefix}v18:${self.SH4Release.version}`;
 const index = new URL('index.html', scope);
 const about = new URL('about.html', scope);
 const shell = new Set([index.href, about.href, ...[
