@@ -48,6 +48,14 @@ let headerCache, modelPreparation;
 const sessionCache=new SH4Speed.Cache(32,24*1024*1024);
 const precisionReviews=new WeakMap();
 function el(tag,txt,cls){const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e;}
+function previewImage(url,alt){
+ const img=el('img');
+ img.alt=alt;
+ img.loading='lazy';
+ img.decoding='async';
+ if(url)img.src=url;
+ return img;
+}
 function retryItems(){
  const recognized=new Set(results.filter(r=>r.entries.length).map(r=>r.url));
  return queue.filter(item=>!recognized.has(item.url));
@@ -71,7 +79,7 @@ function ui(){ $('mode').disabled=busy;$('engine').disabled=busy;$('reuse').disa
  const selected=new Set(queue.map(item=>item.url));
  document.querySelectorAll('[data-precision-url]').forEach(button=>button.hidden=!selected.has(button.dataset.precisionUrl));
 }
-function renderQueue(){const q=$('queue');q.replaceChildren();q.className=queue.length?'':'empty';if(!queue.length)q.textContent='画像を選んでください';queue.forEach((f,i)=>{let d=el('div',undefined,'file'),img=el('img');img.src=f.url;img.alt='選択画像';d.append(img,el('span',f.file.name));let s=el('select');s.setAttribute('aria-label','画像の種類');for(const [k,v] of Object.entries(types)){let o=el('option',v);o.value=k;s.append(o);}s.value=f.type;s.onchange=()=>f.type=s.value;let b=el('button','×');b.setAttribute('aria-label','画像を削除');b.onclick=()=>{queue.splice(i,1);releaseUnusedImages([f]);renderQueue();};d.append(s,b);q.append(d);});ui();}
+function renderQueue(){const q=$('queue');q.replaceChildren();q.className=queue.length?'':'empty';if(!queue.length)q.textContent='画像を選んでください';queue.forEach((f,i)=>{let d=el('div',undefined,'file');d.append(previewImage(f.url,'選択画像'),el('span',f.file.name));let s=el('select');s.setAttribute('aria-label','画像の種類');for(const [k,v] of Object.entries(types)){let o=el('option',v);o.value=k;s.append(o);}s.value=f.type;s.onchange=()=>f.type=s.value;let b=el('button','×');b.setAttribute('aria-label','画像を削除');b.onclick=()=>{queue.splice(i,1);releaseUnusedImages([f]);renderQueue();};d.append(s,b);q.append(d);});ui();}
 $('files').onchange=e=>{
  const files=[...e.target.files];
  for(const f of files)queue.push({file:f,url:URL.createObjectURL(f),type:'auto'});
@@ -86,7 +94,19 @@ $('clear').onclick=()=>{
 $('stop').onclick=()=>{cancelled=true;controller?.abort();$('status').textContent='中止しています';};
 function check(){if(cancelled)throw Error('中止しました');}
 function canvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c;}
-async function load(url){const img=new Image();img.src=url;await img.decode();const height=Math.round(img.naturalHeight*691/img.naturalWidth);if(height>15000)throw Error('画像が長すぎます。画面ごとに分けてください。');const c=canvas(691,height);c.getContext('2d').drawImage(img,0,0,c.width,c.height);return {canvas:c,width:img.naturalWidth,height:img.naturalHeight};}
+async function load(url){
+ const img=new Image();
+ img.src=url;
+ try{
+  await img.decode();
+  const {naturalWidth:width,naturalHeight:height}=img;
+  const scaledHeight=Math.round(height*691/width);
+  if(scaledHeight>15000)throw Error('画像が長すぎます。画面ごとに分けてください。');
+  const c=canvas(691,scaledHeight);
+  c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+  return {canvas:c,width,height};
+ }finally{img.removeAttribute('src');}
+}
 function crop(c,x,y,w,h,scale=2){x=Math.max(0,Math.round(x));y=Math.max(0,Math.round(y));w=Math.min(c.width-x,Math.round(w));h=Math.min(c.height-y,Math.round(h));if(w<1||h<1)throw Error('画像範囲外');const out=canvas(w*scale,h*scale);out.getContext('2d').drawImage(c,x,y,w,h,0,0,out.width,out.height);return out;}
 function normalize(s){return (s||'').normalize('NFKC').replace(/[\t ]+/g,' ').replace(/\r/g,'').trim();}
 function compact(s){return normalize(s).replace(/\s+/g,'');}
@@ -363,10 +383,22 @@ function titleGridBoxes(boxes, y) {
  return boxes.filter(b=>b.y1>y+130&&b.y2<y+1480);
 }
 async function process(f){
- let t0=performance.now();
- const {canvas:c,width:sourceWidth,height:sourceHeight}=await load(f.url);
- if(imageProfile)imageProfile.stages.decodeMs=Math.round(performance.now()-t0);
- t0=performance.now();
+ const started=performance.now(), source=await load(f.url);
+ if(imageProfile)imageProfile.stages.decodeMs=Math.round(performance.now()-started);
+ try{
+  check();
+  return await processCanvas(f,source);
+ }
+ finally{
+  // Release the OCR working image before decoding the next file. The original URL is kept for review and retry.
+  const c=source.canvas;
+  pixelCache.delete(c);
+  c.width=0;
+  c.height=0;
+ }
+}
+async function processCanvas(f,{canvas:c,width:sourceWidth,height:sourceHeight}){
+ const t0=performance.now();
  const choices=SH4Layout.tabCandidates(c,pixels(c));
  let layout=SH4Layout.pickTab(choices);
  const cards=listRows(c,layout);
@@ -682,9 +714,7 @@ function renderResults(){
  if(!results.length)root.append(el('div','結果はここに表示されます','empty'));
  for(const result of results){
   const article=el('article'),head=el('div',undefined,'result-head');
-  const image=el('img'),text=el('div');
-  if(result.url)image.src=result.url;
-  image.alt='元画像';
+  const image=previewImage(result.url,'元画像'),text=el('div');
   const timing=result.elapsedSeconds==null?'':` / ${result.elapsedSeconds}秒・OCR ${result.ocrCalls}回`;
   text.append(el('h3',types[result.type]||result.type),el('small',result.file+timing));
   if(result.url)text.append(el('br'),originalImageLink(result));
@@ -762,7 +792,7 @@ async function runRecognition(items,retry,reviewPrevious){
    try{
     desiredWhitelist='';
     let bytes=null, r=null;
-    if($('reuse').checked){
+    if($('reuse').checked&&item.file.size<=sessionCache.maxBytes){
      bytes=new Uint8Array(await item.file.arrayBuffer());
      r=sessionCache.get(bytes,item.type,engine+':'+mode);
     }
@@ -845,7 +875,7 @@ $('start').onclick=()=>{
  return runRecognition(queue,false);
 };
 $('retry').onclick=()=>runRecognition(retryItems(),true);
-function json(){return JSON.stringify({version:'sh4-import-medium-v01',engine,baseline:'v11',pipeline:'v38',timing:runStats,exportedAt:new Date().toISOString(),mergedCandidates:mergeCandidates(),possibleMatches:findSimilar(mergeCandidates()),results:results.map(({url,stylePreview,...r})=>r)},null,2);}
+function json(){return JSON.stringify({version:'sh4-import-medium-v01',engine,baseline:'v11',pipeline:'v39',timing:runStats,exportedAt:new Date().toISOString(),mergedCandidates:mergeCandidates(),possibleMatches:findSimilar(mergeCandidates()),results:results.map(({url,stylePreview,...r})=>r)},null,2);}
 $('transfer').onclick=()=>{try{const candidates=mergeCandidates();if(!candidates.length)throw Error('馬名を確認してください');const key=SH4.storageKeys.draft;const previous=JSON.parse(sessionStorage.getItem(key)||'[]');sessionStorage.setItem(key,JSON.stringify([...previous,...candidates]));location.href='index.html';}catch(e){$('status').textContent='候補を渡せません：'+e.message;}};
 $('export').onclick=()=>{let u=URL.createObjectURL(new Blob([json()],{type:'application/json'})),a=el('a');a.href=u;a.download='SH4_import_medium_v01_'+engine+'_results.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(json());$('status').textContent='結果をコピーしました';}catch{let a=el('textarea');a.value=json();document.body.append(a);a.select();let ok=document.execCommand('copy');a.remove();$('status').textContent=ok?'結果をコピーしました':'コピーできません。JSON保存を使用してください。';}};renderQueue();renderResults();
