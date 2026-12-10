@@ -123,3 +123,50 @@ test('batch separates unidentified comparisons and rejects invalid capture index
   assert.equal(group.coverage[1].unidentified.rows.missing,1);
   assert.throws(()=>checkOcrBatch([{diagnostic,reference,captureIds:{3:'synthetic'}}]),/画像番号/);
 });
+
+test('batch compares actual detection and recognition providers and keeps cache hits out of inference timings', async () => {
+  const {checkOcrBatch}=await import('../scripts/check-ocr.mjs');
+  const gpu={detProvider:'webgpu',recProvider:'webgpu',requestedBackend:'auto'};
+  const wasm={detProvider:'wasm',recProvider:'wasm',requestedBackend:'auto'};
+  const direct={detProvider:'',recProvider:'wasm',directRecognition:true};
+  const image=(elapsedSeconds,runtimes,cacheHit=false)=>({
+    type:'detail',mode:'fast',elapsedSeconds,ocrCalls:runtimes.length,
+    diagnostics:{cacheHit},profile:{paddle:runtimes.map(runtime=>({runtime}))},
+  });
+  const [group]=checkOcrBatch([{diagnostic:{version,results:[
+    image(2,[gpu]),image(8,[wasm,direct]),image(5,[gpu,wasm]),
+    image(3,[direct]),image(.01,[gpu],true),image(9,[{recProvider:'private-provider'}]),
+  ]}}]).groups;
+  const [screen]=group.performance;
+  assert.equal(screen.reused,1);
+  assert.deepEqual(screen.byProvider.map(x=>[x.detectionProvider,x.recognitionProvider,x.imageSeconds.median,x.imageSeconds.count]),[
+    ['webgpu','webgpu',2,1], ['wasm','wasm',8,1], ['mixed','mixed',5,1],
+    ['none','wasm',3,1], ['unknown','unknown',9,1],
+  ]);
+  assert.doesNotMatch(JSON.stringify(group),/private-provider/);
+});
+
+test('batch measures single-image elapsed time independently from init and separates cache states', async () => {
+  const {checkOcrBatch}=await import('../scripts/check-ocr.mjs');
+  const recognized={type:'apt',elapsedSeconds:6,ocrCalls:2};
+  const init={modelCache:[{source:'model-cache'},{source:'model-cache'}],runtimeCache:[{source:'fetch'}]};
+  const run=(timing,results=[recognized])=>({diagnostic:{version,results,timing:{mode:'fast',...timing}}});
+  const [group]=checkOcrBatch([
+    run({initializationSeconds:4,elapsedSeconds:10,initializations:[init]}),
+    run({initializationSeconds:5,elapsedSeconds:17,requestedImages:2,initializations:[init]},[recognized,recognized]),
+    run({initializationSeconds:3,elapsedSeconds:9,initializations:[{...init,runtimeCache:[{source:'runtime-cache'}]}]}),
+    run({initializationSeconds:0,elapsedSeconds:6,workerReused:true,ocrCalls:2,requestedImages:1,retry:true,resultIndices:[2]},[recognized,recognized]),
+    run({initializationSeconds:0,elapsedSeconds:.02,workerReused:true,ocrCalls:0,requestedImages:1},[
+      {...recognized,ocrCalls:0,diagnostics:{cacheHit:true}},
+    ]),
+    run({initializationSeconds:0,elapsedSeconds:7,workerReused:true,ocrCalls:2,requestedImages:1,retry:true,resultIndices:[]}),
+  ]).groups;
+  assert.deepEqual(group.timingByCache.map(x=>[
+    x.worker,x.mode,x.models,x.wasm,x.initializationSeconds.count,x.singleImageElapsedSeconds.median,
+  ]),[
+    ['initialized','fast','cache-storage','fetch',2,10],
+    ['initialized','fast','cache-storage','cache-storage',1,9],
+    ['reused','fast','unknown','unknown',2,6],
+    ['no-ocr','fast','unknown','unknown',1,null],
+  ]);
+});

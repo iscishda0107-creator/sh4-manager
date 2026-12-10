@@ -14,6 +14,49 @@ const compact = s => s.normalize('NFKC').replace(/[^\S\n]+/gu,'').trim();
 const platforms = new Set(['android','iphone','desktop','unknown']);
 const engines = new Set(['medium','tesseract']);
 const modes = new Set(['fast','precision']);
+const providers = new Set(['webgpu','wasm']);
+
+function imageProviders(image) {
+  const profiles=Array.isArray(image?.profile?.paddle)?image.profile.paddle:[];
+  const detection=new Set(),recognition=new Set();
+  let direct=0;
+  for(const profile of profiles){
+    const runtime=profile?.runtime;
+    if(providers.has(runtime?.detProvider))detection.add(runtime.detProvider);
+    if(providers.has(runtime?.recProvider))recognition.add(runtime.recProvider);
+    if(runtime?.directRecognition===true)direct++;
+  }
+  const label=(values,unknown)=>values.size>1?'mixed':values.values().next().value??unknown;
+  return {
+    detectionProvider:label(detection,direct>0&&direct===profiles.length?'none':'unknown'),
+    recognitionProvider:label(recognition,'unknown'),
+  };
+}
+
+function cacheUse(initializations,key,cacheSource) {
+  if(!initializations.length)return 'unknown';
+  const sources=new Set();
+  for(const initialization of initializations){
+    const assets=initialization?.[key];
+    if(!Array.isArray(assets)||!assets.length)return 'unknown';
+    for(const asset of assets){
+      if(asset?.source===cacheSource)sources.add('cache-storage');
+      else if(asset?.source==='fetch')sources.add('fetch');
+      else return 'unknown';
+    }
+  }
+  return sources.size>1?'mixed':sources.values().next().value;
+}
+
+function workerConditions(timing,seconds) {
+  const initializations=Array.isArray(timing?.initializations)?timing.initializations:[];
+  let worker='unknown';
+  if(initializations.length||seconds>0)worker='initialized';
+  else if(timing?.ocrCalls===0)worker='no-ocr';
+  else if(timing?.workerReused===true)worker='reused';
+  return {worker,mode:modes.has(timing?.mode)?timing.mode:'unknown',models:cacheUse(initializations,'modelCache','model-cache'),
+    wasm:cacheUse(initializations,'runtimeCache','runtime-cache')};
+}
 
 function fieldAt(entry,path) {
   return path.reduce((value,key) => {
@@ -93,6 +136,7 @@ export function checkOcr(diagnostic,reference) {
       originalSize:size(image?.diagnostics?.sourceWidth,image?.diagnostics?.sourceHeight),
       normalizedSize:size(image?.diagnostics?.width,image?.diagnostics?.height),
       seconds:number(image?.elapsedSeconds),ocrCalls:number(image?.ocrCalls),
+      ...imageProviders(image),
       source:image?(original?'ocr':'legacy'):null,score,comparisons,
     };
     if(expected)countImage(screens,entryCounts,result);
@@ -147,17 +191,32 @@ export function checkOcrBatch(runs) {
     const key=JSON.stringify([report.pipeline,platform,engine]);
     if(!groups.has(key))groups.set(key,{
       pipeline:report.pipeline,platform,engine,runs:0,initialization:[],elapsed:[],
-      performance:new Map(),verified:new Map(),anonymous:[],duplicateReferences:0,
+      timings:new Map(),performance:new Map(),verified:new Map(),anonymous:[],duplicateReferences:0,
     });
     const group=groups.get(key);
     group.runs++;
     if(report.initialSeconds!==null)group.initialization.push(report.initialSeconds);
     if(report.elapsedSeconds!==null)group.elapsed.push(report.elapsedSeconds);
-    const processed=Array.isArray(diagnostic.timing?.resultIndices)?new Set(diagnostic.timing.resultIndices):null;
+    const timing=diagnostic.timing;
+    const processed=Array.isArray(timing?.resultIndices)?new Set(timing.resultIndices):null;
+    if(report.initialSeconds!==null){
+      const conditions=workerConditions(timing,report.initialSeconds);
+      const timingKey=JSON.stringify(conditions);
+      if(!group.timings.has(timingKey))group.timings.set(timingKey,{...conditions,initialization:[],singleImage:[]});
+      const bucket=group.timings.get(timingKey);
+      bucket.initialization.push(report.initialSeconds);
+      const requested=timing?.requestedImages??(!timing?.retry?report.imageCount:null);
+      const index=processed?(processed.size===1?processed.values().next().value:null):(report.imageCount===1?1:null);
+      const image=Number.isSafeInteger(index)?diagnostic.results[index-1]:null;
+      if(requested===1&&report.elapsedSeconds!==null&&image&&type(image.type)!=='other'&&
+          image.diagnostics?.cacheHit!==true&&image.ocrCalls>0){
+        bucket.singleImage.push(report.elapsedSeconds);
+      }
+    }
     for(const result of report.results){
       const id=ids.get(result.index);
       const image=diagnostic.results[result.index-1];
-      const rawMode=image?.mode??(processed?.has(result.index)||!diagnostic.timing?.retry?diagnostic.timing?.mode:null);
+      const rawMode=image?.mode??(processed?.has(result.index)||!timing?.retry?timing?.mode:null)??image?.diagnostics?.mode;
       const mode=modes.has(rawMode)?rawMode:'unknown';
       result.mode=mode;
       if(result.expectedType!==null){
@@ -173,7 +232,7 @@ export function checkOcrBatch(runs) {
       if(!image||processed&&!processed.has(result.index))continue;
       const bucketKey=JSON.stringify([result.type,mode]);
       if(!group.performance.has(bucketKey))group.performance.set(bucketKey,{
-        screen:result.type,mode,captures:new Set(),widths:new Set(),unknownCapture:0,reused:0,measured:[],calls:[],
+        screen:result.type,mode,captures:new Set(),widths:new Set(),unknownCapture:0,reused:0,measured:[],calls:[],providers:new Map(),
       });
       const bucket=group.performance.get(bucketKey);
       if(id)bucket.captures.add(id);else bucket.unknownCapture++;
@@ -182,16 +241,26 @@ export function checkOcrBatch(runs) {
       else{
         if(result.seconds!==null)bucket.measured.push(result.seconds);
         if(result.ocrCalls!==null)bucket.calls.push(result.ocrCalls);
+        const {detectionProvider,recognitionProvider}=result;
+        const providersKey=JSON.stringify([detectionProvider,recognitionProvider]);
+        if(!bucket.providers.has(providersKey))bucket.providers.set(providersKey,{detectionProvider,recognitionProvider,measured:[]});
+        if(result.seconds!==null)bucket.providers.get(providersKey).measured.push(result.seconds);
       }
     }
   }
   return {runs:runs.length,groups:[...groups.values()].map(group=>({
     pipeline:group.pipeline,platform:group.platform,engine:group.engine,runs:group.runs,
     initializationSeconds:distribution(group.initialization),elapsedSeconds:distribution(group.elapsed),
+    timingByCache:[...group.timings.values()].map(({worker,mode,models,wasm,initialization,singleImage})=>({
+      worker,mode,models,wasm,initializationSeconds:distribution(initialization),singleImageElapsedSeconds:distribution(singleImage),
+    })),
     performance:[...group.performance.values()].map(bucket=>({
       screen:bucket.screen,mode:bucket.mode,knownCaptures:bucket.captures.size,
       originalWidths:[...bucket.widths].sort((a,b)=>a-b),unknownCaptureObservations:bucket.unknownCapture,
       reused:bucket.reused,imageSeconds:distribution(bucket.measured),ocrCalls:distribution(bucket.calls),
+      byProvider:[...bucket.providers.values()].map(({detectionProvider,recognitionProvider,measured})=>({
+        detectionProvider,recognitionProvider,imageSeconds:distribution(measured),
+      })),
     })),
     duplicateReferences:group.duplicateReferences,
     coverage:[...names].flatMap(screen=>[...modes,'unknown'].flatMap(mode=>{
