@@ -1,8 +1,12 @@
-const CACHE = 'sh4-shell-v15';
+importScripts('release.js?v=1');
+if (!self.SH4Release.allowed) throw new Error('Development worker on the production origin');
 const scope = new URL(self.registration.scope);
+const development=self.SH4Release.channel==='development';
+const prefix=development?`sh4-dev-shell:${scope.pathname}:`:'sh4-shell-';
+const CACHE=prefix+'v16';
 const index = new URL('index.html', scope);
 const shell = new Set([index.href, ...[
-  'app.js?v=13', 'model.js?v=6', 'running-style.js?v=4', 'manifest.webmanifest', 'icon.svg',
+  'app.js?v=14', 'release.js?v=1', 'model.js?v=7', 'titles.js?v=1', 'theme.css?v=1', 'running-style.js?v=5', 'manifest.webmanifest', 'icon.svg',
 ].map(path => new URL(path, scope).href)]);
 
 self.addEventListener('install', event => {
@@ -12,7 +16,7 @@ self.addEventListener('install', event => {
 
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(keys
-    .filter(key => key.startsWith('sh4-shell-') && key !== CACHE)
+    .filter(key => key.startsWith(prefix) && key !== CACHE)
     .map(key => caches.delete(key))))
     .then(() => self.clients.claim()));
 });

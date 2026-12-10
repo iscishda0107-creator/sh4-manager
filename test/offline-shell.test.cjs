@@ -6,15 +6,18 @@ const vm = require('node:vm');
 const scope='https://example.test/sh4-manager/';
 const source=fs.readFileSync(require.resolve('../site/sw.js'),'utf8');
 
-function serviceWorker(fetchResource){
-  const handlers=new Map(), cached={source:'cache'}, matches=[];
+function serviceWorker(fetchResource,channel='production'){
+  const handlers=new Map(), cached={source:'cache'}, matches=[],deleted=[];
   vm.runInNewContext(source,{
-    URL,fetch:fetchResource,
-    self:{registration:{scope},addEventListener:(type,fn)=>handlers.set(type,fn)},
-    caches:{match:async url=>{matches.push(url);return cached;}},
+    URL,fetch:fetchResource,importScripts:()=>{},
+    self:{SH4Release:{channel,allowed:true},registration:{scope},clients:{claim:async()=>{}},addEventListener:(type,fn)=>handlers.set(type,fn)},
+    caches:{match:async url=>{matches.push(url);return cached;},
+      keys:async()=>['sh4-shell-v15','sh4-dev-shell:/sh4-manager/:v15','sh4-dev-shell:/another/:v15','sh4-ocr-models-v1:/sh4-manager/'],
+      delete:async key=>deleted.push(key)},
   });
   return {
-    cached,matches,
+    cached,matches,deleted,
+    activate(){let task;handlers.get('activate')({waitUntil:promise=>task=promise});return task;},
     request(url,mode='navigate',method='GET'){
       let response;
       handlers.get('fetch')({request:{method,mode,url},respondWith:p=>response=p});
@@ -50,8 +53,18 @@ test('offline owner management shell does not replace OCR pages or unrelated req
 test('offline owner management can load the versioned scripts referenced by its page', async () => {
   const html=fs.readFileSync(require.resolve('../site/index.html'),'utf8');
   const scripts=[...html.matchAll(/<script src="([^"]+)"/g)].map(match=>match[1]);
+  const styles=[...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(match=>match[1]);
   assert.ok(scripts.some(path=>path.startsWith('running-style.js?')));
   const sw=serviceWorker(async()=>{throw Error('offline');});
-  for(const path of scripts)assert.equal(await sw.request(scope+path,'cors'),sw.cached,path);
-  assert.deepEqual(sw.matches,scripts.map(path=>scope+path));
+  for(const path of [...scripts,...styles])assert.equal(await sw.request(scope+path,'cors'),sw.cached,path);
+  assert.deepEqual(sw.matches,[...scripts,...styles].map(path=>scope+path));
+});
+
+test('the development worker only cleans older development shells within its own scope',async()=>{
+  const development=serviceWorker(async()=>{},'development');
+  const production=serviceWorker(async()=>{},'production');
+  await development.activate();
+  await production.activate();
+  assert.deepEqual(development.deleted,['sh4-dev-shell:/sh4-manager/:v15']);
+  assert.deepEqual(production.deleted,['sh4-shell-v15']);
 });

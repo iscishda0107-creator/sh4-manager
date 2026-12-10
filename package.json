@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "build": "node build-ocr.mjs",
+    "preview": "python3 -m http.server 3000 --bind 0.0.0.0 --directory site",
     "test": "node --test test/*.test.cjs",
     "check:ocr": "node scripts/check-ocr.mjs"
   },

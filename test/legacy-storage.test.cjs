@@ -51,3 +51,19 @@ test('unreadable or changed legacy data cannot silently replace current data', (
   assert.equal(storage.getItem(newer),null);
   assert.equal(storage.getItem(me),damaged);
 });
+
+test('the development channel uses its own saved horses, draft and backup keys', () => {
+  const fs=require('node:fs'),vm=require('node:vm');
+  const model=fs.readFileSync(require.resolve('../site/model.js'),'utf8');
+  const preview=vm.createContext({location:{origin:'https://preview.example.test'}});
+  const release=fs.readFileSync(require.resolve('../site/release.js'),'utf8');
+  vm.runInContext(release,preview);
+  vm.runInContext(model,preview);
+  assert.equal(preview.SH4Release.allowed,true);
+  assert.deepEqual({...preview.SH4.storageKeys},{horses:'sh4-dev-manager-v1',draft:'sh4-dev-import-draft-v1',backupDate:'sh4-dev-last-backup-v1',backupSnapshot:'sh4-dev-backup-snapshot-v1'});
+  const production=vm.createContext({location:{origin:'https://iscishda0107-creator.github.io'}});
+  vm.runInContext(release,production);
+  assert.equal(production.SH4Release.allowed,false);
+  const old=new Map([['sh4-manager-v1:me','{"schema":1,"horses":[]}']]);
+  assert.equal(preview.SH4.legacyRecords({getItem:key=>old.get(key)??null}).length,0);
+});

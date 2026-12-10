@@ -119,12 +119,14 @@ function glyphColor({left,top,w,h,area},shapeMask,{red,green,neutral}){
 }
 
 function detectRow(masks,signals,lighter,darker){
- const invalid=reason=>({triangles:signals.map(glyph=>describe(glyph,null)),candidate:'',reason});
- const glyphs=foreground(masks,lighter,darker).flatMap(mask=>components(mask).flatMap(box=>{
+ const foregrounds=foreground(masks,lighter,darker).map(mask=>({mask,boxes:components(mask)}));
+ const glyphs=foregrounds.flatMap(({mask,boxes})=>boxes.flatMap(box=>{
   const shape=detectShape(mask,box);
   return shape?[{...shape,color:glyphColor(box,mask,masks)}]:[];
  }));
  const colored=glyphs.filter(glyph=>glyph.color==='red'||glyph.color==='green');
+ const invalid=reason=>({triangles:signals.map(glyph=>describe(glyph,null)),candidate:'',reason,
+  isolatedNonTriangleColor:reason==='shape'&&!colored.length&&isolatedColor(masks,signals,foregrounds)});
  if(!colored.length||colored.some(glyph=>glyph.direction!=='left'))return invalid('shape');
  if(signals.some(signal=>!colored.some(glyph=>glyph.color===signal.color&&
   Math.abs(glyph.x-signal.x)<=glyph.w*.6&&Math.abs(glyph.y-signal.y)<=glyph.h*.6)))return invalid('shape');
@@ -147,16 +149,30 @@ function detectRow(masks,signals,lighter,darker){
  return {triangles,candidate:candidate??'',reason:candidate?'matched':'color-pattern'};
 }
 
+function isolatedColor(masks,signals,foregrounds){
+ if(signals.length!==1||signals[0].color!=='red')return false;
+ const {box,x,y}=signals[0],{left,top,w,h,area}=box;
+ // A small, solid patch inside the crop can be red without being an arrow.
+ // Edge fragments and skewed, hollow or plausible triangle shapes stay unresolved.
+ if(left<3||top<3||left+w>width-3||top+h>height-3||w>22||h>20||area/(w*h)<.78||detectShape(masks.red,box))return false;
+ return foregrounds.every(({boxes})=>boxes.filter(other=>{
+  const ox=other.left+other.w/2,oy=other.top+other.h/2;
+  return Math.abs(oy-y)<=3&&Math.abs(ox-x)<=w*10&&other.w/w>=.65&&other.w/w<=1.55&&other.h/h>=.65&&other.h/h<=1.55;
+ }).length<3);
+}
+
 function detectArrow(masks){
  const signals=['red','green'].flatMap(color=>components(masks[color]).map(box=>({
-  x:box.left+box.w/2,y:box.top+box.h/2,color,
+  x:box.left+box.w/2,y:box.top+box.h/2,color,box,
  }))).sort((a,b)=>a.x-b.x);
  if(!signals.length)return {triangles:[],candidate:'',reason:'no-color'};
  const primary=detectRow(masks,signals,12,9);
  if(!['shape','row-count','row-shape'].includes(primary.reason))return primary;
  const alternatives=[detectRow(masks,signals,9,6),detectRow(masks,signals,21,12)];
  const [first,second]=alternatives.filter(row=>row.candidate);
- if(!first||alternatives.some(row=>row.reason==='color-pattern')||second&&second.candidate!==first.candidate)return primary;
+ if(!first||alternatives.some(row=>row.reason==='color-pattern')||second&&second.candidate!==first.candidate){
+  return {...primary,isolatedNonTriangleColor:primary.isolatedNonTriangleColor&&alternatives.every(row=>row.isolatedNonTriangleColor)};
+ }
  return {...first,reason:'contrast-match'};
 }
 
@@ -184,13 +200,20 @@ function resolve(inspection,{text='',score=null,lines}={}){
  const separateLines=(lines||ocrRaw).trim().split(/\r?\n/).length>1;
  const reading=readText(ocrRaw,ocrConfidence,clippedRight);
  const diagnostics={triangles:arrow.triangles,triangleReason:arrow.reason,triangleCandidate:arrow.candidate,
+  isolatedNonTriangleColor:arrow.isolatedNonTriangleColor===true,
   ocrRaw,ocrConfidence,clippedRight,completion:reading.completion,textCandidate:reading.candidate};
  const outcome=(value,method,confidence)=>({value,method,confidence,...diagnostics});
  if(arrow.candidate){
   if(reading.candidate)return outcome('','conflict','review');
   return outcome(arrow.candidate,'triangle-image',arrow.reason==='matched'?'high':'medium');
  }
- if(arrow.reason!=='no-color')return outcome('','triangle-review','review');
+ if(arrow.reason!=='no-color'){
+  const supportedText=reading.value&&(reading.completion===null||reading.completion.evidence==='known-display-prefix');
+  if(!separateLines&&arrow.isolatedNonTriangleColor&&ocrConfidence>=.98&&supportedText){
+   return outcome(reading.value,reading.completion?'ocr-prefix':'ocr-exact','medium');
+  }
+  return outcome('','triangle-review','review');
+ }
  if(separateLines)return outcome('','text-review','review');
  if(reading.value)return outcome(reading.value,reading.completion?'ocr-prefix':'ocr-exact',
   reading.completion||ocrConfidence===null||ocrConfidence<.95?'medium':'high');

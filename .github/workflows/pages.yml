@@ -1,8 +1,11 @@
 name: SH4 Manager Pages
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
+    inputs:
+      tag:
+        description: 'Approved release or rollback tag'
+        type: string
+        required: true
 permissions:
   contents: read
   actions: read
@@ -10,15 +13,29 @@ permissions:
   id-token: write
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify approved release tag
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          if [[ "$RELEASE_TAG" != 'stable-before-v1' && ! "$RELEASE_TAG" =~ ^v[1-9][0-9]*\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid release tag"
+            exit 1
+          fi
+          revision="$(git rev-parse --verify "refs/tags/${RELEASE_TAG}^{commit}")"
+          git merge-base --is-ancestor "$revision" HEAD
+          git checkout --detach "$revision"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -26,6 +43,11 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - name: Stamp production version
+        if: inputs.tag != 'stable-before-v1'
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: node scripts/stamp-release.mjs "$RELEASE_TAG"
       - name: Prepare official models
         run: python3 prepare_models.py
       - uses: actions/configure-pages@v5

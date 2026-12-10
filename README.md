@@ -41,3 +41,5 @@ python3 -m http.server 3000 --directory site
 ```
 
 元ZIPと公開前の仕様書（README.txt）は引き継ぎ資料として保存しています。実際のスクショや馬データのバックアップを公開リポジトリへ追加しないでください。
+
+[正式公開と開発版](docs/release.md) · [更新履歴](CHANGELOG.md) · [利用ガイド](docs/guide.md)

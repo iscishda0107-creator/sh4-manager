@@ -1,0 +1,71 @@
+:root{
+ --app-bg:#10151e;--app-panel:#202b3a;--app-line:#405370;--app-text:#f0f4fa;
+ --app-muted:#b9c6d9;--app-blue:#1c62b9;--app-link:#84baff;
+}
+body{background:var(--app-bg);color:var(--app-text)}
+main{padding-inline:max(14px,env(safe-area-inset-left)) max(14px,env(safe-area-inset-right));padding-bottom:calc(44px + env(safe-area-inset-bottom))}
+header{padding:0 0 12px;border-bottom:1px solid var(--app-line)}
+header button{flex-shrink:0}
+.eyebrow{color:var(--app-link)}
+small,.muted,footer{color:var(--app-muted)}
+.panel{background:var(--app-panel);border-color:var(--app-line)}
+button,a.action{background:#253b58;border-color:#577095}
+button.primary,a.primary,.tabs button[aria-pressed=true]{background:var(--app-blue);color:white;border-color:#408de7}
+button,a.action{min-height:44px}
+:focus-visible{outline:2px solid var(--app-link);outline-offset:3px}
+input:not([type=file]),textarea,select{background:#131d2d;border-color:#596c88}
+label{color:var(--app-muted)}
+.pill{border-color:#607794;color:#d8e7fa}
+.pedigree-subject{background:#1d487a;border-color:#91c4fc}
+.ocr-diff dt,.ocr-diff dd,hr,.edit-section,.restore-preview{border-color:var(--app-line)}
+.horse-card{position:relative;display:grid;gap:4px;background:var(--app-panel);margin:8px 0;padding:13px 34px 13px 13px;overflow-wrap:anywhere}
+.horse-card::after{content:'';width:8px;height:8px;border:solid var(--app-link);border-width:2px 2px 0 0;transform:rotate(45deg);position:absolute;right:15px;top:calc(50% - 5px)}
+.horse-card-heading{display:flex;flex-wrap:wrap;gap:5px 8px;align-items:center;justify-content:space-between}
+.horse-card-heading strong,.horse-card-heading h2{min-width:0;font-size:clamp(17px,4.5vw,22px);line-height:1.3;margin:0;overflow-wrap:anywhere}
+.horse-card-meta{color:var(--app-muted);font-size:13px;line-height:1.5}
+.horse-card-strength{color:#a9ccff;font-size:13px}
+.horse-state{white-space:nowrap}
+.horse-state[data-state="現役馬"]{background:#173c65;border-color:#5281b9}
+.horse-state[data-state="種牡馬"]{background:#1d4353;border-color:#5990a0}
+.horse-state[data-state="繁殖牝馬"]{background:#46375a;border-color:#9580b0}
+.horse-state[data-state="殿堂馬"]{background:#493817;border-color:#93733d;color:#f8d68b}
+.horse-profile{padding:13px}
+.horse-profile-values,.race-percent,.ability-distance{margin:8px 0 0;display:grid;gap:6px}
+.horse-profile-values{grid-template-columns:repeat(2,minmax(0,1fr))}
+.horse-profile-values>div,.race-percent>div,.ability-distance>div{padding:5px 7px;background:#172334;border-radius:6px;overflow-wrap:anywhere}
+.horse-profile-values>div:last-child{grid-column:1/-1}
+.horse-profile-values dt,.race-percent dt,.ability-distance dt{font-size:12px;color:var(--app-muted)}
+.horse-profile-values dd,.race-percent dd,.ability-distance dd{margin:1px 0 0;font-weight:650}
+.horse-style{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.style-marks{display:inline-flex;gap:4px;color:#8594a8}
+.style-marks .red{color:#ff747f}
+.style-marks .green{color:#66dc91}
+.detail-actions{margin-top:10px}
+.detail-tabs{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:10px 0}
+.detail-tabs button{font-size:13px;padding-inline:3px}
+.detail-view{margin:10px 0;padding:9px}
+.detail-view h3{margin:8px 2px}
+.race-totals{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:8px;margin-bottom:12px}
+.race-overall{border-left:3px solid #5099f7;padding:8px}
+.race-overall h3{margin:0 0 3px;font-size:13px;color:var(--app-muted)}
+.race-overall strong{font-size:clamp(17px,5.8vw,27px)}
+.race-percent{grid-template-columns:repeat(2,minmax(0,1fr));margin:0}
+.race-percent dd{font-size:clamp(11px,3.3vw,16px);font-variant-numeric:tabular-nums}
+.race-table,.apt-table{min-width:0;table-layout:fixed;font-variant-numeric:tabular-nums}
+.race-table th,.race-table td,.apt-table th,.apt-table td{padding:7px 2px;border-color:var(--app-line)}
+.race-table th:first-child{width:24%}
+.race-table th:nth-last-child(-n+2){width:16%}
+.race-table{font-size:clamp(10px,3vw,14px)}
+.race-table thead,.apt-table th{background:#172334}
+.race-grade[data-grade="0"]{background:#4a345f}.race-grade[data-grade="1"]{background:#68451d}
+.race-grade[data-grade="2"]{background:#16416d}.race-grade[data-grade="3"]{background:#223759}
+.race-grade[data-grade="4"]{background:#593841}.race-grade[data-grade="5"]{background:#244a42}
+.race-grade[data-grade="6"]{background:#354259}.race-grade[data-grade="7"]{background:#394555}
+.title-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;list-style:none;padding:0;margin:6px 0 12px}
+.title-tiles li{display:grid;place-items:center;padding:6px 3px;min-height:32px;border:1px solid #415776;border-radius:5px;text-align:center;font-size:12px;color:var(--app-muted);overflow-wrap:anywhere}
+.title-tiles .title-earned{background:#f4c872;border-color:#ffde98;color:#30220b;font-weight:700}
+.multiline{white-space:pre-line;overflow-wrap:anywhere}
+.apt-table th{width:26%}
+.apt-table td{width:24%}
+.apt-high{color:#9fcaff;font-weight:700}
+@media (min-width:420px){.title-tiles{grid-template-columns:repeat(4,minmax(0,1fr))}.detail-view{padding:14px}}

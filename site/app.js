@@ -1,4 +1,6 @@
 'use strict';
+if(!SH4Release.allowed){document.body.textContent='開発版は専用のプレビューURLで開いてください。';throw Error('Development build on the production origin');}
+document.getElementById('app-version').textContent=`${SH4Release.label} · Ver.${SH4Release.version}`;
 const $=x=>document.getElementById(x),M=SH4,root=$('screen'),msg=$('message');let horses=[],tab='現役馬',query='',sort='updated',pending=[],current=null;let storageOK=true,loadedRaw=null,migration=null;const treeViews=new Map();
 const E=(tag,text,cls)=>{let e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};const B=(text,fn,cls)=>{let b=E('button',text,cls);b.type='button';b.onclick=fn;return b;};const panel=()=>E('section',undefined,'panel');const note=t=>E('p',t,'muted');const say=(s,err=false)=>{msg.textContent=s;msg.className=err?'warn':'';};const keys=M.storageKeys;
 function load(){
@@ -29,8 +31,44 @@ function takePending(){try{pending=JSON.parse(sessionStorage.getItem(keys.draft)
 function savePending(){try{sessionStorage.setItem(keys.draft,JSON.stringify(pending));}catch{say('認識候補の一時保存に失敗しました',true);}}
 function field(label,value,options,change,wide=false,multi=false){let l=E('label',label,wide?'wide':undefined),i=E(options?'select':multi?'textarea':'input');if(options){for(const o of options){let a=E('option',typeof o==='string'?o||'未指定':o.label);a.value=typeof o==='string'?o:o.value;i.append(a);}if(value&&!Array.from(i.options).some(o=>o.value===value)){let a=E('option',value+'（要確認）');a.value=value;i.append(a);}}i.value=value??'';i.oninput=()=>change(i.value);l.append(i);return l;}
 function nameOf(id){return horses.find(h=>h.id===id)?.馬名||'未登録';}
-function home(){if(migration){showMigration();return;}current=null;root.replaceChildren();let actions=E('div',undefined,'row'),link=E('a','＋ スクショ取り込み','action primary');link.href='import.html';actions.append(link,B('＋ 手入力で登録',()=>edit(M.blank())),B('バックアップ',backup));const reminder=note('');reminder.id='backup-reminder';reminder.hidden=true;root.append(actions,reminder);refreshBackupReminder();if(pending.length){let p=panel();p.append(E('h2',`認識候補 ${pending.length}件`),note('候補を選んで内容を確認し、個別に登録します。自動保存・自動統合はしません。'));pending.forEach((c,i)=>p.append(B((c.馬名||'馬名未認識')+`（${c.要確認?.length||0}件 要確認）`+(c.画面区分?' '+c.画面区分:''),()=>review(i))));p.append(E('hr'),B('候補を破棄',()=>{if(confirm('未登録の候補をすべて破棄しますか？')){pending=[];savePending();home();}}));root.append(p);}let tabs=E('div',undefined,'tabs');for(const t of ['現役馬','殿堂馬','全所有馬']){let b=B(t,()=>{tab=t;home();});b.setAttribute('aria-pressed',String(tab===t));tabs.append(b);}root.append(tabs);let f=E('div',undefined,'fields'),search=field('馬名検索',query,null,v=>{query=v;list();}),s=field('並び順',sort,[{value:'updated',label:'更新順'},{value:'name',label:'馬名'},{value:'generation',label:'世代（降順）'},{value:'prize',label:'賞金（降順）'}],v=>{sort=v;list();});f.append(search,s);root.append(f,E('div',undefined,'horse-list'));root.lastChild.id='list';list();}
-function list(){let el=$('list');if(!el)return;let a=horses.filter(h=>(tab==='全所有馬'||(tab==='殿堂馬'?h.状態==='殿堂馬':h.状態!=='殿堂馬'))&&h.馬名.includes(query));a.sort((x,y)=>sort==='name'?x.馬名.localeCompare(y.馬名,'ja'):sort==='generation'?(+y.世代数||0)-(+x.世代数||0):sort==='prize'?(+y.獲得賞金||0)-(+x.獲得賞金||0):String(y.updatedAt).localeCompare(String(x.updatedAt)));el.replaceChildren(note(`${a.length}頭 / 全${horses.length}頭`));if(!a.length)el.append(note('登録馬がありません。スクショ取り込みまたは手入力で登録してください。'));for(const h of a){let b=B('',()=>detail(h.id),'horse'),row=E('div',undefined,'row');row.append(E('strong',h.馬名),E('span',h.状態,'pill'));b.append(row,E('div',`${h.性別||'性別未登録'} ｜ ${h.世代数?h.世代数+'代':'世代未登録'} ｜ ${h.強さコメント||'強さ未登録'}`,'muted'),E('div',h.獲得賞金?Number(h.獲得賞金).toLocaleString('ja-JP')+' 枚':'賞金未登録'));if(h.戴冠情報)b.append(note(h.戴冠情報.replace(/\n/g,' / ')));el.append(b);}}
+function home(){if(migration){showMigration();return;}current=null;root.replaceChildren();let actions=E('div',undefined,'row'),link=E('a','＋ スクショ取り込み','action primary');link.href='import.html';actions.append(link,B('＋ 手入力で登録',()=>edit(M.blank())),B('バックアップ',backup));if(SH4Release.channel==='development'&&storageOK&&!horses.length)actions.append(B('サンプル馬を登録',addDemoHorses));const reminder=note('');reminder.id='backup-reminder';reminder.hidden=true;root.append(actions,reminder);refreshBackupReminder();if(pending.length){let p=panel();p.append(E('h2',`認識候補 ${pending.length}件`),note('候補を選んで内容を確認し、個別に登録します。自動保存・自動統合はしません。'));pending.forEach((c,i)=>p.append(B((c.馬名||'馬名未認識')+`（${c.要確認?.length||0}件 要確認）`+(c.画面区分?' '+c.画面区分:''),()=>review(i))));p.append(E('hr'),B('候補を破棄',()=>{if(confirm('未登録の候補をすべて破棄しますか？')){pending=[];savePending();home();}}));root.append(p);}let tabs=E('div',undefined,'tabs');for(const t of ['現役馬','殿堂馬','全所有馬']){let b=B(t,()=>{tab=t;home();});b.setAttribute('aria-pressed',String(tab===t));tabs.append(b);}root.append(tabs);let f=E('div',undefined,'fields'),search=field('馬名検索',query,null,v=>{query=v;list();}),s=field('並び順',sort,[{value:'updated',label:'更新順'},{value:'name',label:'馬名'},{value:'generation',label:'世代（降順）'},{value:'prize',label:'賞金（降順）'}],v=>{sort=v;list();});f.append(search,s);root.append(f,E('div',undefined,'horse-list'));root.lastChild.id='list';list();}
+function list(){
+ const host=$('list');
+ if(!host)return;
+ const entries=horses.filter(h=>(tab==='全所有馬'||(tab==='殿堂馬'?h.状態==='殿堂馬':h.状態!=='殿堂馬'))&&h.馬名.includes(query));
+ entries.sort((x,y)=>sort==='name'?x.馬名.localeCompare(y.馬名,'ja'):sort==='generation'?(+y.世代数||0)-(+x.世代数||0):sort==='prize'?(+y.獲得賞金||0)-(+x.獲得賞金||0):String(y.updatedAt).localeCompare(String(x.updatedAt)));
+ host.replaceChildren(note(`${entries.length}頭 / 全${horses.length}頭`));
+ if(!entries.length)host.append(note('この条件の馬がいません。'));
+ for(const horse of entries){
+  const card=B('',()=>detail(horse.id),'horse horse-card');
+  const heading=E('span',undefined,'horse-card-heading');
+  heading.append(E('strong',horse.馬名),horseState(horse.状態));
+  card.append(heading);
+  const meta=horseAttributes(horse);
+  if(meta.length)card.append(E('span',meta.join(' ・ '),'horse-card-meta'));
+  if(horse.強さコメント)card.append(E('span',horse.強さコメント,'horse-card-strength'));
+  host.append(card);
+ }
+}
+function horseAttributes(horse){
+ return [horse.性別,horse.世代数&&horse.世代数+'代',horse.年齢区分,horse.毛色,horse.馬体重&&horse.馬体重+'kg'].filter(Boolean);
+}
+function horseState(state){
+ const chip=E('span',state||'状態未登録','pill horse-state');
+ chip.dataset.state=state||'';
+ return chip;
+}
+function addDemoHorses(){
+ const sample=[
+  {...M.blank(),id:'demo-wave',馬名:'アオナミブリーズ',性別:'牡',世代数:'12',年齢区分:'古馬',毛色:'鹿毛',馬体重:'478',獲得賞金:'98200',脚質:'差し',強さコメント:'怪物中・上',距離:'1600m～3200m超',芝:'S+',スタート:'A',ダート:'B+',右回り:'A',道悪:'B+',左回り:'A+',坂:'A',小回り:'A',体質:'A+',遠征:'A',勝負根性:'A+',瞬発力:'S+',気性:'普通',ベスト馬体重:'478',特性:'外枠巧者',獲得タイトル:'凱旋門賞\n宝塚記念\n有馬記念\nジャパンカップ [要確認]',戴冠情報:'クラシック3冠',出走回数:'14',勝利数:'7',勝率:'50',連対率:'78.57',父:'demo-sire'},
+  {...M.blank(),id:'demo-mare',馬名:'ミナトノヒカリ',性別:'牝',世代数:'8',年齢区分:'3歳',毛色:'芦毛',馬体重:'444',獲得賞金:'18200',脚質:'直線一気',強さコメント:'サラコメ・上'},
+  {...M.blank(),id:'demo-sire',馬名:'ルリノソラ',性別:'牡',世代数:'11',年齢区分:'古馬',毛色:'青鹿毛',馬体重:'492',状態:'殿堂馬',獲得賞金:'150000',脚質:'大逃げ'},
+ ];
+ const example=[[0,0,0,0],[0,1,0,0],[2,1,0,1],[3,1,1,1],[1,0,0,0],[0,0,0,0],[0,1,0,0],[1,0,0,0]];
+ sample[0].詳細戦績.forEach((row,i)=>M.counts.forEach((key,j)=>row[key]=String(example[i][j])));
+ if(horses.length||!confirm('開発版に確認用のサンプル馬3頭を登録しますか？'))return;
+ try{persist(sample);home();say('開発版にサンプル馬を登録しました。');}catch(error){say(error.message,true);}
+}
 function review(i){
  const c=pending[i];
  if(!c)return;
@@ -250,7 +288,158 @@ function edit(record,idx=null,warnings=[]){
  p.append(feedback,actions);
  root.append(p);
 }
-function detail(id,backToTree,recentlySaved=false){let h=horses.find(x=>x.id===id);if(!h){home();return;}current=id;root.replaceChildren();let p=panel();p.append(E('h2',h.馬名),E('span',h.状態,'pill'),note(`${h.性別||'未登録'} / ${h.世代数||'未登録'}代 / ${h.強さコメント||'強さ未登録'}`));let a=E('div',undefined,'row');a.append(B('編集',()=>edit(h),'primary'),B('系統樹',()=>tree(id)),B('一覧へ',home));if(backToTree)a.append(B('元の系統樹へ',backToTree));if(recentlySaved)a.append(B('バックアップを開く',backup));p.append(a);for(const [label,keys] of [['基本情報',['年齢区分','毛色','馬体重','獲得賞金','脚質']],['戦績',['出走回数','勝利数','勝率','連対率']],['タイトル・戴冠',['獲得タイトル','戴冠情報','主な勝鞍']],['適性・特性',['距離',...M.apt,'気性','ベスト馬体重','特性']]]){p.append(E('h3',label));for(const k of keys){let row=E('p',`${k}：${h[k]||'未登録'}`);row.style.whiteSpace='pre-wrap';p.append(row);}}let sc=E('div',undefined,'scroll'),table=E('table'),th=E('tr');for(const k of ['グレード',...M.counts,'勝率','連対率'])th.append(E('th',k));table.append(th);for(const r of h.詳細戦績){let tr=E('tr');for(const k of ['グレード',...M.counts])tr.append(E('td',r[k]||'—'));let complete=M.counts.every(k=>r[k]!==''),n=M.counts.reduce((a,k)=>a+Number(r[k]),0),pct=x=>complete?(n?(Math.floor(x*10000/n)/100).toFixed(2):'0.00')+'%':'—';tr.append(E('td',pct(Number(r['1着']))),E('td',pct(Number(r['1着'])+Number(r['2着']))));table.append(tr);}sc.append(table);p.append(E('h3','詳細戦績'),sc,E('h3','血統'),note(`父：${nameOf(h.父)} ／ 母：${nameOf(h.母)}`));let remove=B('この馬を削除',()=>{try{if(horses.some(x=>x.父===id||x.母===id))throw Error('子孫に登録されているため削除できません');if(confirm(h.馬名+'を削除しますか？')){persist(horses.filter(x=>x.id!==id));home();say('削除しました');}}catch(e){say(e.message,true);}},'danger');p.append(remove);root.append(p);}
+function valueList(items,className){
+ const list=E('dl',undefined,className);
+ for(const [label,value] of items){
+  const row=E('div');
+  row.append(E('dt',label),E('dd',value||'—'));
+  list.append(row);
+ }
+ return list;
+}
+function horseStyle(value){
+ const marks={
+  逃げ:['red',[0]],先行:['red',[1]],差し:['red',[2]],追込:['red',[3]],
+  大逃げ:['green',[0]],まくり:['green',[2]],自在:['green',[0,1,2,3]],
+ };
+ const style=E('div',undefined,'horse-style');
+ const pattern=marks[value];
+ if(pattern){
+  const [color,positions]=pattern;
+  const symbols=E('span',undefined,'style-marks');
+  symbols.setAttribute('aria-hidden','true');
+  for(let i=0;i<4;i++)symbols.append(E('span','◀',positions.includes(i)?color:''));
+  style.append(symbols);
+ }
+ style.append(E('span',value||'—'));
+ return style;
+}
+function horseHeader(horse){
+ const header=E('div',undefined,'horse-profile panel');
+ const heading=E('div',undefined,'horse-card-heading');
+ heading.append(E('h2',horse.馬名),horseState(horse.状態));
+ header.append(heading);
+ const meta=horseAttributes(horse);
+ if(meta.length)header.append(E('p',meta.join(' ・ '),'horse-card-meta'));
+ const info=valueList([
+  ['獲得賞金',horse.獲得賞金?Number(horse.獲得賞金).toLocaleString('ja-JP')+'枚':''],
+  ['強さコメント',horse.強さコメント],['脚質',''],
+ ],'horse-profile-values');
+ info.lastChild.querySelector('dd').replaceChildren(horseStyle(horse.脚質));
+ header.append(info);
+ return header;
+}
+function horseStats(horse){
+ const view=E('section',undefined,'panel detail-view');
+ const totals=E('div',undefined,'race-totals'), overall=E('div',undefined,'race-overall');
+ overall.append(E('h3','総合戦績'),E('strong',`${horse.出走回数||'—'}戦 ${horse.勝利数||'—'}勝`));
+ const percent=value=>value===''||value==null?'':String(value).endsWith('%')?String(value):value+'%';
+ totals.append(overall,valueList([['勝率',percent(horse.勝率)],['連対率',percent(horse.連対率)]],'race-percent'));
+ const table=E('table',undefined,'race-table'),thead=E('thead'),tr=E('tr'),tbody=E('tbody');
+ for(const label of ['グレード',...M.counts,'勝率','連対率'])tr.append(E('th',label));
+ thead.append(tr);
+ for(const [index,row] of horse.詳細戦績.entries()){
+  const tr=E('tr'),grade=E('th',row.グレード,'race-grade');
+  grade.scope='row';
+  grade.dataset.grade=String(index);
+  tr.append(grade);
+  for(const field of M.counts)tr.append(E('td',row[field]||'—'));
+  const complete=M.counts.every(field=>row[field]!==''), total=M.counts.reduce((sum,field)=>sum+Number(row[field]),0);
+  const pct=count=>complete?`${(total?Math.floor(count*10000/total)/100:0).toFixed(2)}%`:'—';
+  tr.append(E('td',pct(Number(row['1着']))),E('td',pct(Number(row['1着'])+Number(row['2着']))));
+  tbody.append(tr);
+ }
+ table.append(thead,tbody);
+ view.append(totals,E('h3','グレード別戦績'),table);
+ return view;
+}
+function horseTitles(horse){
+ const view=E('section',undefined,'panel detail-view');
+ const canonical=value=>value.normalize('NFKC').replace(/\s+/g,'');
+ const recorded=new Map(), uncertain=[];
+ for(const line of String(horse.獲得タイトル||'').split('\n').map(value=>value.trim()).filter(Boolean)){
+  if(line.includes('要確認'))uncertain.push(line);
+  else recorded.set(canonical(line),line);
+ }
+ view.append(E('h3',`獲得タイトル ${recorded.size}件`),note('金色は登録済みのタイトル。薄い枠は獲得状況が未確認です。'));
+ const known=new Set();
+ for(const group of SH4Titles.groups){
+  const tiles=E('ul',undefined,'title-tiles');
+  for(const title of group.titles){
+   const key=canonical(title), acquired=recorded.has(key);
+   known.add(key);
+   const tile=E('li',title,acquired?'title-earned':'');
+   tile.setAttribute('aria-label',title+' '+(acquired?'獲得済み':'獲得状況未確認'));
+   tiles.append(tile);
+  }
+  view.append(E('h4',group.name),tiles);
+ }
+ const other=[...recorded].filter(([key])=>!known.has(key)).map(([,value])=>value);
+ if(other.length)view.append(E('h4','その他の登録タイトル'),E('p',other.join('\n'),'multiline'));
+ if(uncertain.length)view.append(E('h4','要確認'),E('p',uncertain.join('\n'),'warn multiline'));
+ for(const field of ['戴冠情報','主な勝鞍']){
+  view.append(E('h3',field),E('p',horse[field]||'未登録','multiline'));
+ }
+ return view;
+}
+function horseAptitude(horse){
+ const view=E('section',undefined,'panel detail-view');
+ const table=E('table',undefined,'apt-table'),body=E('tbody');
+ const pairs=[...M.apt,'気性','ベスト馬体重'];
+ for(let i=0;i<pairs.length;i+=2){
+  const tr=E('tr');
+  for(const field of pairs.slice(i,i+2)){
+   const label=E('th',field),value=horse[field];
+   label.scope='row';
+   const unit=field==='ベスト馬体重'&&value?'kg':'';
+   tr.append(label,E('td',value?value+unit:'—',/^(?:S\+?|A\+)$/.test(value)?'apt-high':''));
+  }
+  body.append(tr);
+ }
+ table.append(body);
+ view.append(E('h3','適性'),valueList([['距離',horse.距離]],'ability-distance'),table,
+  E('h3','特性'),E('p',horse.特性||'未登録','multiline'));
+ return view;
+}
+function horsePedigree(horse){
+ const view=E('section',undefined,'panel detail-view');
+ view.append(E('h3','血統'));
+ for(const [label,id] of [['父',horse.父],['母',horse.母]]){
+  const linked=horses.find(item=>item.id===id),line=E('p',label+' ');
+  line.append(linked?B(linked.馬名,()=>detail(linked.id)):E('span','未登録','muted'));
+  view.append(line);
+ }
+ view.append(B('系統樹',()=>tree(horse.id)));
+ return view;
+}
+function detail(id,backToTree,recentlySaved=false){
+ const horse=horses.find(item=>item.id===id);
+ if(!horse){home();return;}
+ current=id;
+ root.replaceChildren();
+ const actions=E('div',undefined,'row detail-actions'), profile=horseHeader(horse);
+ actions.append(B('編集',()=>edit(horse),'primary'),B('系統樹',()=>tree(id)),B('一覧へ',home));
+ if(backToTree)actions.append(B('元の系統樹へ',backToTree));
+ if(recentlySaved)actions.append(B('バックアップを開く',backup));
+ profile.append(actions);
+ const tabs=E('div',undefined,'tabs detail-tabs'),content=E('div');
+ tabs.setAttribute('role','group');
+ tabs.setAttribute('aria-label','所有馬詳細の表示項目');
+ const options=[['戦績',horseStats],['タイトル',horseTitles],['適性',horseAptitude],['血統',horsePedigree]];
+ function show(index){
+  [...tabs.children].forEach((button,i)=>button.setAttribute('aria-pressed',String(i===index)));
+  content.replaceChildren(options[index][1](horse));
+ }
+ options.forEach(([label],index)=>tabs.append(B(label,()=>show(index))));
+ show(0);
+ const remove=B('この馬を削除',()=>{
+  try{
+   if(horses.some(item=>item.父===id||item.母===id))throw Error('子孫に登録されているため削除できません');
+   if(confirm(horse.馬名+'を削除しますか？')){persist(horses.filter(item=>item.id!==id));home();say('削除しました');}
+  }catch(error){say(error.message,true);}
+ },'danger');
+ root.append(profile,tabs,content,remove);
+}
 function tree(id){
  const byId=new Map(horses.map(horse=>[horse.id,horse]));
  const h=byId.get(id);
@@ -490,7 +679,7 @@ function start(){
  home();
 }
 const backupInterval=30*24*60*60*1000;
-const backupSnapshotKey='sh4-backup-snapshot-v1';
+const backupSnapshotKey=keys.backupSnapshot;
 function lastBackup(){
  try{
   const time=Date.parse(localStorage.getItem(keys.backupDate));

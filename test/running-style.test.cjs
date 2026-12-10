@@ -113,3 +113,20 @@ test('conflicting or missing running style never replaces a saved value',()=>{
  }
  assert.equal(fromOCR({情報:{脚質:resolve(detected).value}},horse).脚質,'差し');
 });
+
+test('solid isolated red marks do not block reliable text, while plausible or partial rows stay unresolved',()=>{
+ const noise=sample(1,(x,y)=>x>=139&&x<149&&y>=17&&y<27?colors.red:colors.background);
+ assert.equal(noise.arrow.isolatedNonTriangleColor,true);
+ const recovered=resolve(noise,{text:'脚 ディープま',score:.99});
+ assert.equal(recovered.value,'ディープまくり');
+ assert.equal(recovered.method,'ocr-prefix');
+ assert.equal(recovered.isolatedNonTriangleColor,true);
+ assert.equal(resolve(noise,{text:'直線一気',score:.99}).value,'直線一気');
+ assert.equal(resolve(noise,{text:'ディープま',score:.97}).value,'');
+ assert.equal(resolve(noise,{text:'ディープま',score:1,lines:'ディープま\n先行'}).value,'');
+ assert.equal(resolve(noise,{text:'ディープ',score:1}).value,'');
+ const incomplete=sample(1,triangles(['red'],{positions:[143]}));
+ assert.equal(resolve(incomplete,{text:'脚 ディープま',score:1}).value,'');
+ const conflict=sample(1,triangles(['gray','gray','red','gray']));
+ assert.equal(resolve(conflict,{text:'脚 ディープま',score:1}).method,'conflict');
+});
