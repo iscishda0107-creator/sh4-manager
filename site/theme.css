@@ -17,7 +17,6 @@ button,a.action{min-height:44px}
 input:not([type=file]),textarea,select{background:#131d2d;border-color:#596c88}
 label{color:var(--app-muted)}
 .pill{border-color:#607794;color:#d8e7fa}
-.pedigree-subject{background:#1d487a;border-color:#91c4fc}
 .ocr-diff dt,.ocr-diff dd,hr,.edit-section,.restore-preview{border-color:var(--app-line)}
 .horse-card{position:relative;display:grid;gap:4px;background:var(--app-panel);margin:8px 0;padding:13px 34px 13px 13px;overflow-wrap:anywhere}
 .horse-card::after{content:'';width:8px;height:8px;border:solid var(--app-link);border-width:2px 2px 0 0;transform:rotate(45deg);position:absolute;right:15px;top:calc(50% - 5px)}

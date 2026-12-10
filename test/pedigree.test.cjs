@@ -1,0 +1,93 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const M = require('../site/model.js');
+const { layout, cardWidth } = require('../site/pedigree-layout.js');
+
+const make = (id, 性別='', 配合元=[], 馬名=id) => ({...M.blank(), id, 馬名, 性別, 配合元});
+const validate = horses => M.checkBackup({schema:2,horses});
+
+test('registered sources may be empty, partial, same sex, mixed or up to four of each', () => {
+ const sources=['牡','牝'].flatMap((sex,n)=>Array.from({length:4},(_,i)=>make(`${n}-${i}`,sex)));
+ const ids=sources.map(source=>source.id);
+ for(const selection of [[],[ids[0]],[ids[0],ids[4]],ids.slice(0,2),ids.slice(4,6),ids.slice(1,4),ids]){
+  const foal=make('child','牡',selection);
+  assert.deepEqual(validate([...sources,foal]).at(-1).配合元,selection);
+  const saved=M.save(sources,foal,{retireSources:true});
+  assert.deepEqual(saved.filter(horse=>horse.状態==='殿堂馬').map(horse=>horse.id),selection);
+ }
+});
+
+test('duplicate, missing, self, cycles, invalid sex and limits are rejected without modifying records', () => {
+ const source=make('source','牡');
+ const child=make('child','牝',['source']);
+ const grand=make('grand','牡',['child']);
+ const records=[source,child,grand];
+ const frozen=JSON.stringify(records);
+ for(const [edited,message] of [
+  [{...child,配合元:['source','source']},/重複/],
+  [{...child,配合元:['missing']},/登録されていません/],
+  [{...child,配合元:['child']},/自分自身/],
+  [{...source,配合元:['grand']},/循環/],
+  [{...source,性別:'騸'},/牡馬か牝馬/],
+ ]){
+  assert.throws(()=>M.save(records,edited),message);
+  assert.equal(JSON.stringify(records),frozen);
+ }
+ const males=Array.from({length:9},(_,i)=>make('sire'+i,'牡'));
+ assert.throws(()=>validate([...males,make('over','',males.slice(0,5).map(horse=>horse.id))]),/4頭/);
+ assert.throws(()=>validate([...males,make('over','',males.map(horse=>horse.id))]),/8頭/);
+ assert.throws(()=>validate([source,{...child,配合元:'source'}]),/形式/);
+ assert.throws(()=>validate([child]),/登録されていません/);
+});
+
+test('v1 restore preserves parent identities, timestamps and all horse fields across v2 round trips', () => {
+ const records=[make('sire','牡',[],'同名馬'),make('dam','牝',[],'同名馬'),make('child','牡')];
+ const legacy=records.map(({配合元,...horse})=>({...horse,父:'',母:''}));
+ Object.assign(legacy[2],{父:'sire',母:'dam',強さコメント:'怪物上・上',createdAt:'2020-01-03T12:00:00Z'});
+ const old=M.checkBackup({schema:1,horses:legacy});
+ assert.deepEqual(old[2].配合元,['sire','dam']);
+ assert.equal(old[2].createdAt,legacy[2].createdAt);
+ assert.equal(old[2].強さコメント,legacy[2].強さコメント);
+ assert.equal(Object.hasOwn(old[2],'父'),false);
+ assert.deepEqual(validate(old),old);
+ assert.deepEqual(M.checkBackup({schema:1,horses:legacy}),old);
+});
+
+test('connected layout keeps one node per ID and includes co-sources and only real edges', () => {
+ const horses=[
+  make('old','牡'),make('older','牝'),make('a','牡',['old'],'同名馬'),make('b','牝',['old'],'同名馬'),
+  make('focus','牡',['b','a']),make('other','牝',['older']),make('childA','牝',['focus','other']),
+  make('childB','牡',['focus','a']),make('grand','牝',['childA','childB','focus']),make('unrelated','牝'),
+ ];
+ const tree=layout(validate(horses),'focus');
+ assert.equal(tree.nodes.size,9);
+ assert.equal(tree.nodes.has('unrelated'),false);
+ assert.equal(tree.target.rank,0);
+ assert.equal(tree.nodes.get('other').rank,0);
+ assert.equal(tree.nodes.get('old').rank,-2);
+ assert.equal(tree.nodes.get('grand').rank,2);
+ assert.ok(tree.nodes.get('a').x<tree.nodes.get('b').x);
+ assert.deepEqual(tree.edges.map(({source,child})=>[source.horse.id,child.horse.id]).sort(),
+  horses.flatMap(horse=>horse.配合元.map(id=>[id,horse.id])).sort());
+ for(const {source,child} of tree.edges)assert.ok(source.y<child.y);
+ for(const row of tree.rows){
+  row.nodes.slice(1).forEach((node,i)=>assert.ok(node.x-row.nodes[i].x>cardWidth));
+ }
+});
+
+test('eight sources occupy one row with males left of females and no empty slots', () => {
+ const sources=Array.from({length:8},(_,i)=>make(String(i),i%2?'牡':'牝'));
+ const graph=layout(validate([...sources,make('focus','',sources.map(horse=>horse.id))]),'focus');
+ assert.deepEqual(graph.rows[0].nodes.map(node=>node.horse.性別),['牡','牡','牡','牡','牝','牝','牝','牝']);
+ assert.equal(graph.edges.length,8);
+ assert.equal(layout([make('solo')],'solo').nodes.size,1);
+});
+
+test('ten thousand horses and relations are processed iteratively', () => {
+ const horses=Array.from({length:10000},(_,index)=>make(String(index),'牡',index?[String(index-1)]:[]));
+ const graph=layout(validate(horses),'5000');
+ assert.equal(graph.nodes.size,10000);
+ assert.equal(graph.edges.length,9999);
+ assert.equal(graph.rows[0].rank,-5000);
+ assert.equal(graph.rows.at(-1).rank,4999);
+});

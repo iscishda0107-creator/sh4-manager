@@ -1,6 +1,6 @@
 'use strict';
 if(!SH4Release.allowed){document.body.textContent='この版は配信用のURLで開いてください。';throw Error('Unexpected SH4 deployment path');}
-const $=x=>document.getElementById(x),M=SH4,root=$('screen'),msg=$('message');let horses=[],tab='active',pending=[],current=null;let storageOK=true,loadedRaw=null,migration=null;const treeViews=new Map();
+const $=x=>document.getElementById(x),M=SH4,root=$('screen'),msg=$('message');let horses=[],tab='active',pending=[],current=null;let storageOK=false,loadedRaw=null,loadedLegacyRaw=null,legacyDigest=null,storageConflict=false,migration=null;const treeViews=new Map();
 const E=(tag,text,cls)=>{let e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};const B=(text,fn,cls)=>{let b=E('button',text,cls);b.type='button';b.onclick=fn;return b;};const panel=()=>E('section',undefined,'panel');const note=t=>E('p',t,'muted');const say=(s,err=false)=>{msg.textContent=s;msg.className=err?'warn':'';};const keys=M.storageKeys;
 const listModes={
  active:{title:'現役馬一覧',major:'active',includes:horse=>horse.状態!=='殿堂馬'},
@@ -9,7 +9,7 @@ const listModes={
  hall:{title:'殿堂馬一覧',major:'hall',includes:horse=>horse.状態==='殿堂馬'},
  all:{title:'全所有馬一覧',major:null,includes:()=>true},
 };
-const listStateKey=keys.horses+':list-view';
+const listStateKey=keys.legacyHorses+':list-view';
 const listStates=Object.fromEntries(Object.keys(listModes).map(key=>[key,{query:'',sort:'updated',top:0}]));
 let view='',unsavedEdit=null;
 try{
@@ -64,29 +64,45 @@ const chrome=SH4Nav.mount({active:'top',title:'トップページ',onSelect(key,
  else if(key==='settings')settings();
  else home(key);
 }});
-function load(){
+function currentBackupRaw(){
+ return localStorage.getItem(keys.horses)??localStorage.getItem(keys.legacyHorses);
+}
+async function load(){
  try{
-  const raw=localStorage.getItem(keys.horses);
-  horses=raw===null?[]:M.checkBackup(JSON.parse(raw));
-  loadedRaw=raw;
+  loadedRaw=localStorage.getItem(keys.horses);
+  loadedLegacyRaw=localStorage.getItem(keys.legacyHorses);
+  legacyDigest=loadedLegacyRaw===null?null:await snapshotDigest(loadedLegacyRaw);
+  if(loadedRaw!==null){
+   const saved=JSON.parse(loadedRaw);
+   if(saved.schema!==M.schema||!(saved.legacyDigest===null||/^[a-f0-9]{64}$/.test(saved.legacyDigest)))
+    throw Error('新形式の保存データを確認できません');
+   horses=M.checkBackup(saved);
+   storageConflict=saved.legacyDigest!==legacyDigest;
+  }else{
+   horses=loadedLegacyRaw===null?[]:M.checkBackup(JSON.parse(loadedLegacyRaw));
+   storageConflict=false;
+  }
   storageOK=true;
+  if(storageConflict)say('旧版で保存データが変更されました。「バックアップ・復元」で確認してください。',true);
  }catch(e){
   horses=[];storageOK=false;say('保存データを読み込めません。上書きしません：'+e.message,true);
  }
 }
-function assertStorageUnchanged(){
+function assertStorageUnchanged(acceptLegacyChange=false){
  if(!storageOK)throw Error('保存データを読み込めないため上書き禁止');
- if(localStorage.getItem(keys.horses)!==loadedRaw){
+ if(localStorage.getItem(keys.horses)!==loadedRaw||localStorage.getItem(keys.legacyHorses)!==loadedLegacyRaw){
   throw Error('別の画面で保存データが更新されました。入力内容を控え、ページを再読み込みしてからやり直してください。');
  }
+ if(storageConflict&&!acceptLegacyChange)throw Error('「バックアップ・復元」で旧版の変更を確認してください。');
 }
-function persist(next){
- M.checkBackup({schema:1,horses:next});
- assertStorageUnchanged();
- const raw=JSON.stringify({schema:1,horses:next});
+function persist(next,acceptLegacyChange=false){
+ M.checkBackup({schema:M.schema,horses:next});
+ assertStorageUnchanged(acceptLegacyChange);
+ const raw=JSON.stringify({schema:M.schema,horses:next,legacyDigest});
  localStorage.setItem(keys.horses,raw);
  loadedRaw=raw;
  horses=next;
+ storageConflict=false;
 }
 function takePending(){try{pending=JSON.parse(sessionStorage.getItem(keys.draft)||'[]');if(!Array.isArray(pending))pending=[];}catch{pending=[];}}
 function savePending(){try{sessionStorage.setItem(keys.draft,JSON.stringify(pending));}catch{say('認識候補の一時保存に失敗しました',true);}}
@@ -265,7 +281,7 @@ function horseState(state){
 }
 function addDemoHorses(){
  const sample=[
-  {...M.blank(),id:'demo-wave',馬名:'アオナミブリーズ',性別:'牡',世代数:'12',年齢区分:'古馬',毛色:'鹿毛',馬体重:'478',獲得賞金:'98200',脚質:'差し',強さコメント:'怪物中・上',距離:'1600m～3200m超',芝:'S+',スタート:'A',ダート:'B+',右回り:'A',道悪:'B+',左回り:'A+',坂:'A',小回り:'A',体質:'A+',遠征:'A',勝負根性:'A+',瞬発力:'S+',気性:'普通',ベスト馬体重:'478',特性:'外枠巧者',獲得タイトル:'凱旋門賞\n宝塚記念\n有馬記念\nジャパンカップ [要確認]',戴冠情報:'クラシック3冠',出走回数:'14',勝利数:'7',勝率:'50',連対率:'78.57',父:'demo-sire'},
+  {...M.blank(),id:'demo-wave',馬名:'アオナミブリーズ',性別:'牡',世代数:'12',年齢区分:'古馬',毛色:'鹿毛',馬体重:'478',獲得賞金:'98200',脚質:'差し',強さコメント:'怪物中・上',距離:'1600m～3200m超',芝:'S+',スタート:'A',ダート:'B+',右回り:'A',道悪:'B+',左回り:'A+',坂:'A',小回り:'A',体質:'A+',遠征:'A',勝負根性:'A+',瞬発力:'S+',気性:'普通',ベスト馬体重:'478',特性:'外枠巧者',獲得タイトル:'凱旋門賞\n宝塚記念\n有馬記念\nジャパンカップ [要確認]',戴冠情報:'クラシック3冠',出走回数:'14',勝利数:'7',勝率:'50',連対率:'78.57',配合元:['demo-sire']},
   {...M.blank(),id:'demo-mare',馬名:'ミナトノヒカリ',性別:'牝',世代数:'8',年齢区分:'3歳',毛色:'芦毛',馬体重:'444',獲得賞金:'18200',脚質:'直線一気',強さコメント:'サラコメ・上'},
   {...M.blank(),id:'demo-sire',馬名:'ルリノソラ',性別:'牡',世代数:'11',年齢区分:'古馬',毛色:'青鹿毛',馬体重:'492',状態:'殿堂馬',獲得賞金:'150000',脚質:'大逃げ'},
  ];
@@ -357,7 +373,7 @@ function review(i){
    label.prepend(confirmMismatch);
    preview.append(label);
   }
-  if(old.父||old.母)preview.append(note(`登録済みの血統　父 ${nameOf(old.父)} ／ 母 ${nameOf(old.母)}`));
+  if(old.配合元.length)preview.append(note('登録済みの配合元　'+old.配合元.map(nameOf).join(' ／ ')));
   const changes=M.ocrChanges(selected,old);
   if(!changes.length){preview.append(note('OCRによる変更候補はありません。'));return;}
   const diff=E('dl',undefined,'ocr-diff');
@@ -374,6 +390,75 @@ function review(i){
  p.append(proceed);
  renderPreview();
  root.append(p,parentLinks([listModes[tab].title+'へ',()=>home()]));
+}
+function breedingEditor(horse){
+ const {byId,offspring}=M.breedingGraph(horses);
+ const excluded=M.familyFrom(horse.id,id=>offspring.get(id)??[]);
+ const choices=horses.filter(source=>M.sourceSexes.includes(source.性別)&&!excluded.has(source.id));
+ choices.sort((a,b)=>a.馬名.localeCompare(b.馬名,'ja')||a.id.localeCompare(b.id));
+ const nameTotals=new Map(), nameOrdinals=new Map();
+ for(const source of choices)nameTotals.set(source.馬名,(nameTotals.get(source.馬名)??0)+1);
+ const labels=new Map(choices.map(source=>{
+  const number=(nameOrdinals.get(source.馬名)??0)+1;
+  nameOrdinals.set(source.馬名,number);
+  const identifier=nameTotals.get(source.馬名)>1?`（同名 ${number}）`:'';
+  return [source.id,[source.馬名+identifier,source.性別,source.世代数&&source.世代数+'代',source.状態].filter(Boolean).join(' ・ ')];
+ }));
+ const form=E('div',undefined,'breeding-editor'), summary=E('p',undefined,'muted');
+ summary.setAttribute('role','status');
+ const chosen=E('ul',undefined,'breeding-selected'), query=field('配合元を馬名で検索','',null,renderOptions);
+ const search=query.lastElementChild;
+ search.type='search';
+ const label=E('label','追加する配合元'), select=E('select');
+ select.setAttribute('aria-label','追加する配合元');
+ label.append(select);
+ const add=B('追加',()=>{
+  if(!select.value)return;
+  horse.配合元.push(select.value);
+  search.value='';
+  render();
+ });
+ select.onchange=()=>{add.disabled=!select.value;};
+ function renderOptions(){
+  const searchTerm=search.value.normalize('NFKC').trim().toLowerCase();
+  const selected=new Set(horse.配合元);
+  const used=sex=>horse.配合元.filter(id=>byId.get(id)?.性別===sex).length;
+  const matches=choices.filter(source=>!selected.has(source.id)&&used(source.性別)<M.sourceLimit&&
+   source.馬名.normalize('NFKC').toLowerCase().includes(searchTerm));
+  const placeholder=E('option',matches.length?'登録済みの馬を選択':'追加できる馬がいません');
+  placeholder.value='';
+  select.replaceChildren(placeholder,...matches.map(source=>{
+   const option=E('option',labels.get(source.id));
+   option.value=source.id;
+   return option;
+  }));
+  select.disabled=!matches.length;
+  add.disabled=true;
+ }
+ function render(){
+  const male=horse.配合元.filter(id=>byId.get(id)?.性別==='牡').length;
+  const female=horse.配合元.length-male;
+  summary.textContent=`${horse.配合元.length} / 8頭（牡 ${male} / 4・牝 ${female} / 4）`;
+  chosen.replaceChildren(...horse.配合元.map(id=>{
+   const source=byId.get(id);
+   const item=E('li',undefined,source?.性別==='牡'?'breeding-male':'breeding-female');
+   const name=labels.get(id)??(source?`${source.馬名} ・ ${source.性別}`:'参照先が見つかりません');
+   const remove=B('解除',()=>{
+    horse.配合元=horse.配合元.filter(value=>value!==id);
+    render();
+    search.focus();
+   });
+   remove.setAttribute('aria-label',name+'を解除');
+   item.append(E('span',name),remove);
+   return item;
+  }));
+  renderOptions();
+ }
+ const selector=E('div',undefined,'breeding-selector');
+ selector.append(label,add);
+ form.append(summary,chosen,query,selector);
+ render();
+ return form;
 }
 function edit(record,idx=null,warnings=[]){
  const h=JSON.parse(JSON.stringify(record));
@@ -455,14 +540,9 @@ function edit(record,idx=null,warnings=[]){
    if(confirmation)confirmation.checked=false;
    report('計算値を反映しました。保存前に確認してください。');
   }));
- const parents=E('div',undefined,'fields');
- for(const [key,sex] of [['父','牡'],['母','牝']]){
-  const options=[{value:'',label:'未指定'},...horses.filter(x=>x.id!==h.id&&x.性別===sex)
-   .map(x=>({value:x.id,label:x.馬名+' / '+x.状態}))];
-  parents.append(field(key,h[key],options,value=>h[key]=value));
- }
- const pedigree=section('血統',parents);
- if(isNew)pedigree.append(note('新規登録時、指定した父母は確認のうえ殿堂馬に変更します。'));
+ const pedigree=section('配合元',breedingEditor(h));
+ pedigree.open=h.配合元.length>0;
+ if(isNew)pedigree.append(note('新規登録時は、確認のうえ登録した配合元を殿堂馬に変更します。'));
  if(idx!==null){
   const label=E('label','認識結果・警告・登録先を確認しました','inline-check');
   confirmation=E('input');
@@ -475,17 +555,17 @@ function edit(record,idx=null,warnings=[]){
   try{
    if(confirmation&&!confirmation.checked)throw Error('確認欄にチェックしてください');
    if(isNew&&horses.some(x=>x.馬名===h.馬名)&&!confirm('同名馬がいます。別の馬として新規登録しますか？'))return;
-   const retire=isNew&&!!(h.父||h.母);
-   if(retire&&horses.some(x=>[h.父,h.母].includes(x.id)&&x.状態!=='殿堂馬')&&
-      !confirm('指定した父母を殿堂馬に変更して保存しますか？'))return;
-   persist(M.save(horses,h,{retireParents:retire}));
+   const retire=isNew&&h.配合元.length>0;
+   if(retire&&horses.some(x=>h.配合元.includes(x.id)&&x.状態!=='殿堂馬')&&
+      !confirm('指定した配合元を殿堂馬に変更して保存しますか？'))return;
+   persist(M.save(horses,h,{retireSources:retire}));
    if(idx!==null){pending.splice(idx,1);savePending();}
    say('保存しました');
    detail(h.id,null,true);
   }catch(e){
    report(e.message,true);
    if(/^(?:詳細戦績|出走回数|勝利数|勝率|連対率)/.test(e.message))race.open=true;
-   if(/^(?:父|母|親|血統|同じ馬)/.test(e.message))pedigree.open=true;
+   if(/^配合元/.test(e.message))pedigree.open=true;
    for(const [key,input] of inputs){
     if(e.message.startsWith(key)&&input.closest('details'))input.closest('details').open=true;
    }
@@ -506,7 +586,7 @@ function edit(record,idx=null,warnings=[]){
 }
 function removeHorse(horse,report){
  try{
-  if(horses.some(item=>item.父===horse.id||item.母===horse.id))throw Error('子孫に登録されているため削除できません');
+  if(horses.some(item=>item.配合元.includes(horse.id)))throw Error('産駒の配合元として登録されているため削除できません');
   if(confirm(horse.馬名+'を削除しますか？')){
    persist(horses.filter(item=>item.id!==horse.id));
    home();
@@ -637,14 +717,23 @@ function horseAptitude(horse){
   E('h3','特性'),E('p',horse.特性||'未登録','multiline'));
  return view;
 }
-function detail(id,backToTree,recentlySaved=false){
+function detail(id,backToTree,recentlySaved=false,selectedTab=0,scroll=0){
  const horse=horses.find(item=>item.id===id);
  if(!horse){home();return;}
  current=id;
  const category=horse.状態==='殿堂馬'?'hall':'active';
  startView('detail',category,category==='hall'?'殿堂馬詳細':'現役馬詳細');
  const actions=E('div',undefined,'row detail-actions'), profile=horseHeader(horse);
- actions.append(B('編集',()=>edit(horse),'primary'),B('系統樹',()=>tree(id)));
+ const openTree=B('系統樹',()=>{
+  const scrollBefore=window.scrollY;
+  tree(id,()=>{
+   if(profile.isConnected){openTree.focus({preventScroll:true});return;}
+   detail(id,backToTree,recentlySaved,selectedTab,scrollBefore);
+   root.querySelector('.detail-actions [data-tree-toggle]')?.focus({preventScroll:true});
+  });
+ });
+ openTree.dataset.treeToggle='';
+ actions.append(B('編集',()=>edit(horse),'primary'),openTree);
  if(backToTree)actions.append(B('元の系統樹へ',backToTree));
  if(recentlySaved)actions.append(B('バックアップを開く',backup));
  profile.append(actions);
@@ -653,192 +742,32 @@ function detail(id,backToTree,recentlySaved=false){
  tabs.setAttribute('aria-label','所有馬詳細の表示項目');
  const options=[['戦績',horseStats],['タイトル',horseTitles],['適性',horseAptitude]];
  function show(index){
+  selectedTab=index;
   [...tabs.children].forEach((button,i)=>button.setAttribute('aria-pressed',String(i===index)));
   content.replaceChildren(options[index][1](horse));
  }
  options.forEach(([label],index)=>tabs.append(B(label,()=>show(index))));
- show(0);
+ show(selectedTab);
  root.append(profile,tabs,content,parentLinks([listModes[category].title+'へ',()=>home(category)],
   [listModes.all.title+'へ',()=>home('all')]));
+ if(scroll)window.scrollTo(0,scroll);
 }
-function tree(id){
- const byId=new Map(horses.map(horse=>[horse.id,horse]));
- const h=byId.get(id);
- if(!h)return;
- const {ancestors,descendants}=M.pedigree(horses,id);
- const state=treeViews.get(id)??{size:100,up:2,down:1,mode:'all',scroll:{}};
- treeViews.set(id,state);
- startView('tree',h.状態==='殿堂馬'?'hall':'active','系統樹');
- const p=panel(), controls=E('div',undefined,'row'), modes=E('div',undefined,'tabs');
- modes.setAttribute('role','group');
- modes.setAttribute('aria-label','系統樹の表示範囲');
- p.append(note(h.馬名+'の祖先と子孫。馬名をタップすると詳細を開けます。'));
- const viewport=E('div',undefined,'scroll pedigree-scroll');
- viewport.tabIndex=0;
- viewport.setAttribute('aria-label','系統樹をスクロール');
- const grid=E('div',undefined,'pedigree');
- const nodes=new Map();
- viewport.append(grid);
- function rememberPosition(){
-  state.scroll[state.mode]={left:viewport.scrollLeft,top:viewport.scrollTop};
- }
- function restorePosition(){
-  const position=state.scroll[state.mode];
-  viewport.scrollLeft=position?.left??0;
-  viewport.scrollTop=position?.top??0;
- }
- viewport.onscroll=()=>{if(viewport.isConnected)rememberPosition();};
- const modeButtons=new Map();
- for(const [mode,label] of [['all','全体'],['ancestors','祖先'],['descendants','子孫']]){
-  const button=B(label,()=>{
-   if(mode===state.mode)return;
-   rememberPosition();
-   state.mode=mode;
-   render();
-   restorePosition();
-  });
-  modeButtons.set(mode,button);
-  modes.append(button);
- }
- const sizeLabel=E('output');
- const minus=B('縮小',()=>zoom(-10));
- const plus=B('拡大',()=>zoom(10));
- function zoomAnchor(){
-  const area=viewport.getBoundingClientRect();
-  const centerX=(area.left+area.right)/2,centerY=(area.top+area.bottom)/2;
-  let nearest=null, closest=Infinity;
-  for(const node of grid.querySelectorAll('.node')){
-   const rect=node.getBoundingClientRect();
-   if(rect.right<=area.left||rect.left>=area.right||rect.bottom<=area.top||rect.top>=area.bottom)continue;
-   const distance=Math.hypot((rect.left+rect.right)/2-centerX,(rect.top+rect.bottom)/2-centerY);
-   if(distance<closest){nearest=node;closest=distance;}
-  }
-  return nearest;
- }
- function zoom(delta){
-  const anchor=delta?zoomAnchor():null,before=anchor?.getBoundingClientRect();
-  state.size=Math.max(70,Math.min(150,state.size+delta));
-  grid.style.setProperty('--pedigree-unit',state.size/100+'rem');
-  sizeLabel.textContent=state.size+'%';
-  minus.disabled=state.size===70;
-  plus.disabled=state.size===150;
-  if(before){
-   const after=anchor.getBoundingClientRect();
-   viewport.scrollLeft+=(after.left+after.right-before.left-before.right)/2;
-   viewport.scrollTop+=(after.top+after.bottom-before.top-before.bottom)/2;
-   rememberPosition();
-  }
- }
- function jumpToHorse(horseId){
-  const node=nodes.get(horseId);
-  if(!node)return;
-  const target=node.getBoundingClientRect(), area=viewport.getBoundingClientRect();
-  viewport.scrollLeft+=target.left-area.left-8;
-  viewport.scrollTop+=target.top-area.top-12;
-  node.focus({preventScroll:true});
-  rememberPosition();
- }
- controls.append(minus,sizeLabel,plus,B('100%に戻す',()=>zoom(100-state.size)),
-  B('対象馬へ',()=>jumpToHorse(id)));
- p.append(modes,controls);
- function generationLabel(branch,depth){
-  if(branch==='ancestors')return `祖先 ${depth}世代前`;
-  if(branch==='descendants')return depth===1?'産駒':`子孫 ${depth}世代後`;
-  return '対象馬';
- }
- function parentsOf(horse){
-  return [['父',horse.父],['母',horse.母]].filter(([,parent])=>byId.has(parent))
-   .map(([role,parent])=>role+' '+byId.get(parent).馬名);
- }
- if(ancestors.length||descendants.length){
-  const find=E('details',undefined,'edit-section pedigree-find');
-  const matches=E('div',undefined,'pedigree-matches');
-  const normalize=value=>value.normalize('NFKC').trim().toLowerCase();
-  const index=[{horse:h,branch:'all',depth:0}];
-  for(const [branch,rows] of [['ancestors',ancestors],['descendants',descendants]]){
-   rows.forEach((row,i)=>row.forEach(horse=>index.push({horse,branch,depth:i+1})));
-  }
-  let limit=12;
-  function search(){
-   matches.replaceChildren();
-   const query=normalize(state.query??'');
-   if(!query)return;
-   const found=index.filter(({horse})=>normalize(horse.馬名).includes(query));
-   if(!found.length){matches.append(note('系統樹に一致する馬がありません。'));return;}
-   for(const {horse,branch,depth} of found.slice(0,limit)){
-    const button=B(`${horse.馬名}（${generationLabel(branch,depth)} ／ ${horse.状態}）`,()=>{
-     rememberPosition();
-     if(branch==='ancestors')state.up=Math.max(state.up,depth);
-     if(branch==='descendants')state.down=Math.max(state.down,depth);
-     if(branch!=='all'&&state.mode!=='all')state.mode=branch;
-     render();
-     viewport.scrollIntoView({block:'nearest'});
-     jumpToHorse(horse.id);
-    });
-    const parents=parentsOf(horse);
-    if(parents.length)button.append(E('small',parents.join(' ／ ')));
-    matches.append(button);
-   }
-   if(found.length>limit)matches.append(B(`さらに表示（残り${found.length-limit}頭）`,()=>{
-    const next=limit;
-    limit+=12;
-    search();
-    matches.children[next]?.focus();
-   }));
-  }
-  const searchField=field('系統樹内の馬名',state.query??'',null,value=>{
-   state.query=value;
-   limit=12;
-   search();
-  });
-  searchField.lastElementChild.type='search';
-  find.open=state.findOpen??false;
-  find.ontoggle=()=>{state.findOpen=find.open;};
-  find.append(E('summary','系統樹内を検索'),searchField,note('検索結果をタップすると系統樹の馬に移動します。'),matches);
-  search();
-  p.append(find);
- }
- p.append(viewport);
- function render(){
-  for(const [mode,button] of modeButtons)button.setAttribute('aria-pressed',String(mode===state.mode));
-  grid.replaceChildren();
-  nodes.clear();
-  const generationRow=(label,group)=>{
-   grid.append(E('h3',label));
-   const row=E('div',undefined,'generation');
-   for(const horse of group){
-    const node=B(horse.馬名,()=>{
-     rememberPosition();
-     detail(horse.id,()=>tree(id));
-    },horse.id===id?'node pedigree-subject':'node');
-    nodes.set(horse.id,node);
-    node.append(E('small',`${horse.世代数||'?'}代 ${horse.強さコメント||''}`));
-    const parentNames=parentsOf(horse);
-    if(parentNames.length)node.append(E('small',parentNames.join(' ／ ')));
-    row.append(node);
-   }
-   grid.append(row);
-  };
-  if(state.mode!=='descendants'){
-   if(state.up<ancestors.length)grid.append(B(
-    `さらに祖先を表示（${ancestors.length-state.up}世代）`,()=>{state.up+=3;render();}));
-   if(!ancestors.length)grid.append(note('登録済みの祖先なし'));
-   for(let i=Math.min(state.up,ancestors.length)-1;i>=0;i--)generationRow(generationLabel('ancestors',i+1),ancestors[i]);
-  }
-  generationRow(generationLabel('all',0),[h]);
-  if(state.mode!=='ancestors'){
-   for(let i=0;i<Math.min(state.down,descendants.length);i++)generationRow(generationLabel('descendants',i+1),descendants[i]);
-   if(!descendants.length)grid.append(note('登録済みの子孫なし'));
-   if(state.down<descendants.length)grid.append(B(
-    `さらに子孫を表示（${descendants.length-state.down}世代）`,()=>{state.down+=3;render();}));
-  }
- }
- zoom(0);
- render();
- root.append(p,parentLinks(['所有馬詳細へ',()=>{rememberPosition();detail(id);}]));
- restorePosition();
+function tree(id,returnToDetail){
+ if(!horses.some(horse=>horse.id===id))return;
+ SH4PedigreeViewer.open({
+  layout:SH4PedigreeLayout.layout(horses,id,{width:window.innerWidth,height:window.innerHeight}),
+  camera:treeViews.get(id),
+  onClose:camera=>{
+   treeViews.set(id,camera);
+   returnToDetail();
+  },
+  onHorse:(horseId,camera)=>{
+   treeViews.set(id,camera);
+   detail(horseId,()=>tree(id,returnToDetail));
+  },
+ });
 }
-function inheritLegacy(source){
+async function inheritLegacy(source){
  M.copyLegacyRecords(localStorage,source);
  // Drafts and timestamps are optional. Keep the copied horse data if they cannot be recorded.
  try{
@@ -849,7 +778,7 @@ function inheritLegacy(source){
   const draft=sessionStorage.getItem(keys.draft+':'+source.id);
   if(Array.isArray(JSON.parse(draft))&&sessionStorage.getItem(keys.draft)===null)sessionStorage.setItem(keys.draft,draft);
  }catch{}
- load();
+ await load();
 }
 function showMigration(){
  const fromTop=location.hash==='#top';
@@ -863,9 +792,9 @@ function showMigration(){
    continue;
   }
   const row=E('div',undefined,'row migration-option');
-  row.append(B(`旧「${source.label}」を使う（${source.count}頭）`,()=>{
+  row.append(B(`旧「${source.label}」を使う（${source.count}頭）`,async()=>{
    try{
-    inheritLegacy(source);
+    await inheritLegacy(source);
     migration=null;
     takePending();
     say('旧版データを引き継ぎました');
@@ -884,16 +813,16 @@ function showMigration(){
  p.append(B('バックアップを開く',backup));
  root.append(p,parentLinks(['設定へ',settings]));
 }
-function start(){
- load();
- if(storageOK&&loadedRaw===null){
+async function start(){
+ await load();
+ if(storageOK&&loadedRaw===null&&loadedLegacyRaw===null){
   try{
    const records=M.legacyRecords(localStorage);
    const selection=M.legacySelection(records);
    if(selection.needsChoice)migration=records;
    else if(selection.source){
     migration=records;
-    inheritLegacy(selection.source);
+    await inheritLegacy(selection.source);
     migration=null;
    }
   }catch(e){say('引き継ぎ失敗：'+e.message,true);}
@@ -940,17 +869,18 @@ async function refreshBackupReminder(){
    show(unverified);
    return;
   }
-  const raw=localStorage.getItem(keys.horses);
+  const raw=currentBackupRaw();
   const digest=await snapshotDigest(raw);
-  if(target.isConnected&&localStorage.getItem(keys.horses)===raw&&lastBackup()?.getTime()===date.getTime()){
+  if(target.isConnected&&currentBackupRaw()===raw&&lastBackup()?.getTime()===date.getTime()){
    show(digest===record.digest?'':'前回の書き出し後に、馬データが変わっています。');
   }
  }catch{show(unverified);}
 }
-function backupFile(raw,name='SH4_backup'){
+function backupFile(raw,name='SH4_backup',keepLegacyFormat=false){
  const records=raw===null?[]:M.checkBackup(JSON.parse(raw));
  const stamp=new Date().toISOString().slice(0,19).replace(/:/g,'-')+'Z';
- return new File([JSON.stringify({schema:1,horses:records},null,2)],
+ const content=keepLegacyFormat?raw:JSON.stringify({schema:M.schema,horses:records},null,2);
+ return new File([content],
   `${name}_${stamp}.json`,{type:'application/json'});
 }
 function downloadBackup(file){
@@ -987,7 +917,7 @@ function legacyExports(){
    try{
     const raw=localStorage.getItem(source.key);
     if(raw===null)throw Error('保存データが見つかりません。');
-    downloadBackup(backupFile(raw,`SH4_legacy_${source.id}_backup`));
+    downloadBackup(backupFile(raw,`SH4_legacy_${source.id}_backup`,true));
     say('旧版JSONのダウンロードを開始しました。');
    }catch(e){say('書き出し失敗：'+e.message,true);}
   }));
@@ -1020,7 +950,7 @@ function backup(){
  }
  function downloadCurrent(){
   try{
-   const raw=localStorage.getItem(keys.horses);
+   const raw=currentBackupRaw();
    downloadBackup(backupFile(raw));
    finish('ダウンロードを開始しました。保存先でファイルを確認してください。',raw);
   }catch(e){say('書き出し失敗：'+e.message,true);}
@@ -1032,7 +962,7 @@ function backup(){
     share.disabled=true;
     say('');
     try{
-     const raw=localStorage.getItem(keys.horses);
+     const raw=currentBackupRaw();
      const file=backupFile(raw);
      if(!canShareBackup(file))throw Error('JSONを書き出すボタンをお使いください。');
      await navigator.share({files:[file]});
@@ -1049,10 +979,28 @@ function backup(){
   }
   actions.append(B('JSONを書き出す',downloadCurrent));
   showDate();
-  p.append(note('全所有馬と血統を書き出します。'),recent,actions,
+  p.append(note('全所有馬とすべての配合元を書き出します。'),recent,actions,
    note('iCloud DriveやGoogleドライブなどに保管する場合は、共有メニューかファイルアプリで保存先を選んでください。'));
  }
- p.append(E('h3','復元'),note('保存したJSONを選んで、復元する内容を確認してください。'));
+ if(loadedLegacyRaw!==null){
+  p.append(B('旧形式のデータを書き出す',()=>{
+   try{
+    const raw=localStorage.getItem(keys.legacyHorses);
+    if(raw===null)throw Error('旧形式のデータが見つかりません');
+    downloadBackup(backupFile(raw,'SH4_v1_backup',true));
+    say('旧形式のJSONのダウンロードを開始しました。');
+   }catch(e){say('書き出し失敗：'+e.message,true);}
+  }));
+ }
+ if(storageConflict){
+  p.append(E('p','旧版での変更と新形式のデータは両方残っています。必要に応じて、それぞれのJSONを書き出してください。','warn'),
+   B('新形式のデータで続ける',()=>{
+    if(!confirm('新形式のデータで作業を再開しますか？ 旧形式のデータは残ります。'))return;
+    try{persist(horses,true);backup();say('新形式のデータで作業を再開しました。');}
+    catch(e){say(e.message,true);}
+   }));
+ }
+ p.append(E('h3','復元'),note('旧形式と新形式のJSONに対応しています。選択したファイルの内容を確認してから復元してください。'));
  const inp=E('input');
  const preview=E('div',undefined,'restore-preview');
  preview.hidden=true;
@@ -1106,7 +1054,7 @@ function backup(){
 }
 
 window.addEventListener('storage',event=>{
- if([keys.horses,keys.backupDate,backupSnapshotKey].includes(event.key))refreshBackupReminder();
+ if([keys.horses,keys.legacyHorses,keys.backupDate,backupSnapshotKey].includes(event.key))refreshBackupReminder();
 });
 start();
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});

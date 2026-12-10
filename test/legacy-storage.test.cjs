@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const M = require('../site/model.js');
 
-const newer = M.storageKeys.horses;
+const newer = M.storageKeys.legacyHorses;
 const me = 'sh4-manager-v1:me', sister = 'sh4-manager-v1:sister';
 const record = (name,parents=[]) => JSON.stringify({
   schema:1, horses:[...parents,{...M.blank(),id:'horse',馬名:name,父:parents[0]?.id??''}],
@@ -24,7 +24,8 @@ test('a single populated legacy dataset is copied with its original identifiers 
   M.copyLegacyRecords(storage,source);
   assert.equal(storage.getItem(newer),raw);
   assert.equal(storage.getItem(sister),raw);
-  assert.equal(M.checkBackup(JSON.parse(storage.getItem(newer)))[1].父,father.id);
+  assert.deepEqual(M.checkBackup(JSON.parse(storage.getItem(newer)))[1].配合元,[father.id]);
+  assert.equal(storage.getItem(M.storageKeys.horses),null);
 });
 
 test('two populated legacy datasets require an explicit choice and leave both originals intact', () => {
@@ -60,7 +61,7 @@ test('the development channel uses its own saved horses, draft and backup keys',
   vm.runInContext(release,preview);
   vm.runInContext(model,preview);
   assert.equal(preview.SH4Release.allowed,true);
-  assert.deepEqual({...preview.SH4.storageKeys},{horses:'sh4-dev-manager-v1',draft:'sh4-dev-import-draft-v1',backupDate:'sh4-dev-last-backup-v1',backupSnapshot:'sh4-dev-backup-snapshot-v1'});
+  assert.deepEqual({...preview.SH4.storageKeys},{horses:'sh4-dev-manager-v2',legacyHorses:'sh4-dev-manager-v1',draft:'sh4-dev-import-draft-v1',backupDate:'sh4-dev-last-backup-v1',backupSnapshot:'sh4-dev-backup-snapshot-v1'});
   const origin='https://iscishda0107-creator.github.io';
   const deployedPreview=vm.createContext({location:{origin,pathname:'/sh4-manager-dev/index.html'}});
   vm.runInContext(release,deployedPreview);

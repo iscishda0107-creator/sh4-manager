@@ -5,13 +5,13 @@ const { lineData } = require('../site/paddle-adapter.js');
 
 test('OCR updates only populated fields and cannot overwrite parent links or strength', () => {
   const existing = {
-    ...model.blank(), 馬名: '既存馬', 父: 'parent', 強さコメント: '怪物上・上', 獲得賞金: '250',
+    ...model.blank(), 馬名: '既存馬', 配合元: ['parent'], 強さコメント: '怪物上・上', 獲得賞金: '250',
   };
   const result = model.fromOCR({
     馬名: '既存馬',
-    情報: { 父: 'other', 強さコメント: '潜在・下', 獲得賞金: '', 馬体重: '460' },
+    情報: { 配合元: ['other'], 強さコメント: '潜在・下', 獲得賞金: '', 馬体重: '460' },
   }, existing);
-  assert.equal(result.父, 'parent');
+  assert.deepEqual(result.配合元, ['parent']);
   assert.equal(result.強さコメント, '怪物上・上');
   assert.equal(result.獲得賞金, '250');
   assert.equal(result.馬体重, '460');
@@ -31,11 +31,11 @@ test('OCR only accepts complete running style names', () => {
 
 test('new foal retires its parent and cannot introduce an ancestry cycle', () => {
   const sire = { ...model.blank(), id: 'sire', 馬名: '父馬', 性別: '牡' };
-  const foal = { ...model.blank(), id: 'foal', 馬名: '仔馬', 性別: '牡', 父: sire.id };
-  const records = model.save([sire], foal, { retireParents: true });
+  const foal = { ...model.blank(), id: 'foal', 馬名: '仔馬', 性別: '牡', 配合元: [sire.id] };
+  const records = model.save([sire], foal, { retireSources: true });
   assert.equal(records[0].状態, '殿堂馬');
-  assert.deepEqual(model.checkBackup({ schema: 1, horses: records }), records);
-  assert.throws(() => model.save(records, { ...records[0], 父: foal.id }), /循環/);
+  assert.deepEqual(model.checkBackup({ schema: 2, horses: records }), records);
+  assert.throws(() => model.save(records, { ...records[0], 配合元: [foal.id] }), /循環/);
 });
 
 test('OCR line geometry maps to the TSV used by screenshot field extraction', () => {
@@ -152,11 +152,11 @@ test('title footer OCR is skipped only for a complete nearby button after a blan
 test('OCR updates flag conflicting identity and preview only changes that would be applied', () => {
   const horse = {
     ...model.blank(), id:'existing', 馬名:'テストホース', 性別:'牝', 世代数:'2', 毛色:'鹿毛',
-    獲得賞金:'800', 父:'sire', 強さコメント:'潜在・下',
+    獲得賞金:'800', 配合元:['sire'], 強さコメント:'潜在・下',
   };
   const candidate = {
     馬名:'テストホース',
-    情報:{ 性別:'牡', 世代数:'２', 毛色:'', 獲得賞金:'900', 父:'other',
+    情報:{ 性別:'牡', 世代数:'２', 毛色:'', 獲得賞金:'900', 配合元:['other'],
       強さコメント:'怪物上・上', 詳細戦績:[{ グレード:'SWBC', '1着':'0' }] },
   };
   assert.deepEqual(model.ocrIdentityDifferences(candidate,horse), ['性別']);
@@ -225,20 +225,6 @@ test('complementary OCR readings combine and a verified zero title count raises 
   ]);
   assert.deepEqual(info,{馬体重:'430',世代数:'5',詳細戦績:[{グレード:'SWBC','1着':'0','2着':'1'}]});
   assert.deepEqual(conflicts,[{項目:'獲得タイトル',候補:[{値:'',出典:['画像1']},{値:'大阪杯',出典:['画像2']}]}]);
-});
-
-test('pedigree visits all reachable generations and shows repeated ancestors once', () => {
-  const make = (id,父='',母='') => ({id,父,母});
-  const family = [
-    make('g0','g1','aunt'),make('g1','g2'),make('aunt','g2','missing'),
-    make('g2','g3'),make('g3','g4'),make('g4'),
-    make('child','g0'),make('grandchild','child'),make('great','grandchild'),
-    make('unrelated'),
-  ];
-  const tree=model.pedigree(family,'g0');
-  assert.deepEqual(tree.ancestors.map(row=>row.map(h=>h.id)),[['g1','aunt'],['g2'],['g3'],['g4']]);
-  assert.deepEqual(tree.descendants.map(row=>row.map(h=>h.id)),[['child'],['grandchild'],['great']]);
-  assert.deepEqual(model.pedigree(family,'unknown'),{ancestors:[],descendants:[]});
 });
 
 test('titles use layout only when every active color and mapped slot agrees', () => {
