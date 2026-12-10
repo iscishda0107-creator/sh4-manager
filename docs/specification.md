@@ -95,6 +95,7 @@
 - CI は Node.js 22 で依存関係をインストールして単体テストを実行する。ブラウザ用 OCR をビルドし、`prepare_models.py` が RapidAI の重みを取得して SHA-256 を確認する。PaddlePaddle の固定リビジョンの設定とあわせて `site/models/` に配置する。
 - 生成したモデルとランタイムは Git に入れない。Actions が `site/` をアーティファクトとしてアップロードし、GitHub API で参照可能になってから公開する。この待機処理は初回公開で発生したアップロード直後の参照失敗への対策。
 - 主な入口は `site/index.html` と `site/import.html`。保存と編集は `site/app.js`、データ検証と計算は `site/model.js`、OCR 実行の接続は `site/paddle-adapter.js`。依存・用途と配布元のライセンスを維持する。
+- ユーザー判断が必要な項目の最新版は `develop` の [ユーザー確認待ち台帳](https://github.com/iscishda0107-creator/sh4-manager/blob/develop/docs/pending-decisions.md)。確認待ちの間も独立した開発と検証を進める。基本デザインの確定や正式公開は対象ごとに承認を得る。
 
 ## 検証済みと残っている作業
 
