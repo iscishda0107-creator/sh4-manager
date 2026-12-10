@@ -111,6 +111,7 @@ function chooseOcrValues(candidate, choices) {
 const schema=2;
 const sourceLimit=4;
 const sourceSexes=['牡','牝'];
+const sexForState=Object.freeze({種牡馬:'牡',繁殖牝馬:'牝'});
 function breedingGraph(horses){
  const byId=new Map(horses.map(horse=>[horse.id,horse]));
  const offspring=new Map(horses.map(horse=>[horse.id,[]]));
@@ -167,8 +168,8 @@ function validateHorse(horse){
  if(!horse.馬名?.trim())throw Error('馬名を入力してください');
  if(!states.includes(horse.状態))throw Error('状態を選択してください');
  if(!['','牡','牝','騸'].includes(horse.性別))throw Error('性別を確認してください');
- if((horse.状態==='種牡馬'&&horse.性別!=='牡')||(horse.状態==='繁殖牝馬'&&horse.性別!=='牝'))
-  throw Error('性別と状態が一致しません');
+ const requiredSex=sexForState[horse.状態];
+ if(requiredSex&&horse.性別!==requiredSex)throw Error('性別と状態が一致しません');
  for(const key of ['世代数','馬体重','獲得賞金','ベスト馬体重','出走回数','勝利数']){
   if(horse[key]!==''&&(!/^\d+$/.test(horse[key])||!Number.isSafeInteger(+horse[key])))
    throw Error(key+'は整数で入力してください');
@@ -261,5 +262,5 @@ function copyLegacyRecords(storage,source){
  }
  storage.setItem(storageKeys.legacyHorses,source.raw);
 }
-const api={schema,sourceLimit,sourceSexes,breedingGraph,familyFrom,grades,apt,states,strength,counts,fields,blank,fromOCR,ocrRunningStyle,ocrIdentityDifferences,ocrChanges,ocrGroups,combineOcrSources,chooseOcrValues,totals,save,checkBackup,storageKeys,legacyRecords,legacySelection,copyLegacyRecords};if(typeof module!=='undefined')module.exports=api;else root.SH4=api;
+const api={schema,sourceLimit,sourceSexes,sexForState,breedingGraph,familyFrom,grades,apt,states,strength,counts,fields,blank,fromOCR,ocrRunningStyle,ocrIdentityDifferences,ocrChanges,ocrGroups,combineOcrSources,chooseOcrValues,totals,save,checkBackup,storageKeys,legacyRecords,legacySelection,copyLegacyRecords};if(typeof module!=='undefined')module.exports=api;else root.SH4=api;
 })(globalThis);

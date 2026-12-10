@@ -575,7 +575,14 @@ function edit(record,idx=null,warnings=[]){
   const grid=E('div',undefined,'fields');
   for(const key of keys){
    const options=choices[key]??(M.apt.includes(key)?aptitude:null);
-   const row=field(key,h[key],options,value=>h[key]=value,key==='馬名'||multiline.has(key),multiline.has(key));
+   const row=field(key,h[key],options,value=>{
+    h[key]=value;
+    const requiredSex=key==='状態'&&M.sexForState[value];
+    if(requiredSex){
+     h.性別=requiredSex;
+     inputs.get('性別').value=requiredSex;
+    }
+   },key==='馬名'||multiline.has(key),multiline.has(key));
    const input=row.lastElementChild;
    if(integers.has(key))input.inputMode='numeric';
    if(key==='勝率'||key==='連対率')input.inputMode='decimal';
