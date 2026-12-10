@@ -73,3 +73,53 @@ test('OCR reference refuses duplicate fields so the same value cannot inflate a 
     ]}],
   }),/同じ照合項目/);
 });
+
+test('batch keeps platform and mode separate and replaces duplicate references in manifest order', async () => {
+  const {checkOcrBatch}=await import('../scripts/check-ocr.mjs');
+  const result=(type,value,elapsedSeconds,mode='fast',cached=false)=>({
+    type,mode,elapsedSeconds,ocrCalls:1,file:'private-screen.png',
+    diagnostics:{sourceWidth:691,sourceHeight:1300,cacheHit:cached},
+    ocrEntries:[{馬名:value}],entries:[{馬名:'manually-edited'}],
+  });
+  const diagnostic=(results,timing={})=>({version,pipeline:'v33',engine:'medium',results,timing});
+  const reference=index=>({images:[{index,type:'apt',entryCount:1,checks:[{path:['馬名'],expected:'実画像の検証馬'}]}]});
+  const report=checkOcrBatch([
+    {platform:'android',diagnostic:diagnostic([result('apt','実画像の検証馬',6)],{initializationSeconds:2}),reference:reference(1),captureIds:{1:'private-capture'}},
+    {platform:'android',diagnostic:diagnostic([
+      result('apt','実画像の検証馬',200),result('apt','',8),result('apt','実画像の検証馬',.01,'fast',true),
+    ],{retry:true,resultIndices:[2,3],initializationSeconds:0}),reference:reference(2),captureIds:{1:'old-capture',2:'private-capture'}},
+    {platform:'android',diagnostic:diagnostic([result('apt','実画像の検証馬',14,'precision')]),reference:reference(1),captureIds:{1:'private-capture'}},
+    {platform:'iphone',diagnostic:diagnostic([result('apt','実画像の検証馬',12)]),reference:reference(1),captureIds:{1:'private-capture'}},
+  ]);
+  const [android,iphone]=report.groups;
+  assert.equal(report.runs,4);
+  assert.deepEqual(android.initializationSeconds,{count:2,min:0,median:1,p95:2,max:2});
+  assert.equal(android.duplicateReferences,1);
+  const fast=android.performance.find(x=>x.mode==='fast');
+  assert.deepEqual(fast.imageSeconds,{count:2,min:6,median:7,p95:8,max:8});
+  assert.equal(fast.reused,1);
+  assert.deepEqual(fast.originalWidths,[691]);
+  assert.equal(fast.knownCaptures,1);
+  assert.equal(fast.unknownCaptureObservations,1);
+  assert.deepEqual(android.coverage.map(x=>[x.mode,x.identified.images,x.identified.fields]),[
+    ['fast',1,{exact:0,review:0,missing:1,different:0}],
+    ['precision',1,{exact:1,review:0,missing:0,different:0}],
+  ]);
+  assert.equal(iphone.coverage[0].identified.fields.exact,1);
+  assert.doesNotMatch(JSON.stringify(report),/private|実画像の検証馬|manually-edited/);
+});
+
+test('batch separates unidentified comparisons and rejects invalid capture indexes', async () => {
+  const {checkOcrBatch}=await import('../scripts/check-ocr.mjs');
+  const diagnostic={version,results:[{type:'apt',entries:[]}]};
+  const reference={images:[{index:1,type:'detail',entryCount:1,checks:[]},{index:2,type:'apt',entryCount:1,checks:[]}]};
+  const [group]=checkOcrBatch([{diagnostic,reference}]).groups;
+  assert.equal(group.platform,'unknown');
+  assert.equal(group.pipeline,null);
+  assert.equal(group.performance[0].mode,'unknown');
+  assert.equal(group.coverage[0].identified.images,0);
+  assert.equal(group.coverage[0].unidentified.screens.different,1);
+  assert.equal(group.coverage[0].unidentified.rows.short,1);
+  assert.equal(group.coverage[1].unidentified.rows.missing,1);
+  assert.throws(()=>checkOcrBatch([{diagnostic,reference,captureIds:{3:'synthetic'}}]),/画像番号/);
+});

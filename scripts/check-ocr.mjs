@@ -1,13 +1,19 @@
 import { readFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const names = new Set(['list','detail','titles','apt','hallStats','hallApt','crown','other']);
 const counts = () => ({ exact:0, review:0, missing:0, different:0 });
+const screenCounts = () => ({ exact:0, different:0, missing:0 });
+const rowCounts = () => ({ exact:0, short:0, extra:0, missing:0, missingRows:0, extraRows:0 });
 const validIndex = n => Number.isSafeInteger(n)&&n>0;
 const number = n => Number.isFinite(n)&&n>=0?n:null;
 const type = s => names.has(s)?s:'other';
 const size = (width,height) => validIndex(width)&&validIndex(height)?{width,height}:null;
 const compact = s => s.normalize('NFKC').replace(/[^\S\n]+/gu,'').trim();
+const platforms = new Set(['android','iphone','desktop','unknown']);
+const engines = new Set(['medium','tesseract']);
+const modes = new Set(['fast','precision']);
 
 function fieldAt(entry,path) {
   return path.reduce((value,key) => {
@@ -26,6 +32,15 @@ function compare(expected,actual) {
   return raw!==text&&raw===reference?'review':'different';
 }
 
+function countImage(screens,rows,{type,expectedType,observedEntryCount,expectedEntryCount}) {
+  screens[type===expectedType?'exact':type===null?'missing':'different']++;
+  if(expectedEntryCount===null)return;
+  const delta=(observedEntryCount??0)-expectedEntryCount;
+  rows[observedEntryCount===null?'missing':delta<0?'short':delta>0?'extra':'exact']++;
+  if(delta<0)rows.missingRows-=delta;
+  else rows.extraRows+=delta;
+}
+
 export function checkOcr(diagnostic,reference) {
   if(diagnostic?.version!=='sh4-import-medium-v01'||!Array.isArray(diagnostic.results)){
     throw Error('対応するOCR診断JSONではありません。');
@@ -42,8 +57,7 @@ export function checkOcr(diagnostic,reference) {
     expectedImages.set(image.index,image);
   }
   const totals=counts(), byType={};
-  const screens={exact:0,different:0,missing:0};
-  const entryCounts={exact:0,short:0,extra:0,missing:0,missingRows:0,extraRows:0};
+  const screens=screenCounts(),entryCounts=rowCounts();
   const results=[];
   const indexes=[...new Set([...diagnostic.results.keys()].map(i=>i+1).concat([...expectedImages.keys()]))].sort((a,b)=>a-b);
   for(const index of indexes){
@@ -54,20 +68,6 @@ export function checkOcr(diagnostic,reference) {
     const observedType=image?type(image.type):null;
     const observedEntryCount=Array.isArray(entries)?entries.length:null;
     const expectedEntryCount=expected?.entryCount??null;
-    if(expected){
-      if(observedType===null)screens.missing++;
-      else if(observedType===expected.type)screens.exact++;
-      else screens.different++;
-    }
-    if(expectedEntryCount!==null&&observedEntryCount===null){
-      entryCounts.missing++;
-      entryCounts.missingRows+=expectedEntryCount;
-    }else if(expectedEntryCount!==null){
-      const delta=observedEntryCount-expectedEntryCount;
-      if(delta===0)entryCounts.exact++;
-      else if(delta<0){entryCounts.short++;entryCounts.missingRows-=delta;}
-      else{entryCounts.extra++;entryCounts.extraRows+=delta;}
-    }
     const score=counts(), comparisons=[];
     const seen=new Set();
     for(const check of expected?.checks??[]){
@@ -88,13 +88,15 @@ export function checkOcr(diagnostic,reference) {
     const category=expected?.type??type(image?.type);
     byType[category]??=counts();
     for(const [key,value] of Object.entries(score))byType[category][key]+=value;
-    results.push({
+    const result={
       index,type:observedType,expectedType:expected?.type??null,observedEntryCount,expectedEntryCount,
       originalSize:size(image?.diagnostics?.sourceWidth,image?.diagnostics?.sourceHeight),
       normalizedSize:size(image?.diagnostics?.width,image?.diagnostics?.height),
       seconds:number(image?.elapsedSeconds),ocrCalls:number(image?.ocrCalls),
       source:image?(original?'ocr':'legacy'):null,score,comparisons,
-    });
+    };
+    if(expected)countImage(screens,entryCounts,result);
+    results.push(result);
   }
   return {
     pipeline:typeof diagnostic.pipeline==='string'&&/^v\d+$/.test(diagnostic.pipeline)?diagnostic.pipeline:null,
@@ -105,18 +107,138 @@ export function checkOcr(diagnostic,reference) {
   };
 }
 
+function distribution(values) {
+  values.sort((a,b)=>a-b);
+  const {length}=values;
+  if(!length)return {count:0,min:null,median:null,p95:null,max:null};
+  const middle=Math.floor(length/2);
+  const median=length%2?values[middle]:(values[middle-1]+values[middle])/2;
+  return {count:length,min:values[0],median:+median.toFixed(3),p95:values[Math.ceil(length*.95)-1],max:values.at(-1)};
+}
+
+function coverage(observations) {
+  const fields=counts(), screens=screenCounts(), rows=rowCounts();
+  const sources={ocr:0,legacy:0,missing:0};
+  for(const result of observations){
+    for(const key of Object.keys(fields))fields[key]+=result.score[key];
+    countImage(screens,rows,result);
+    sources[result.source??'missing']++;
+  }
+  return {images:observations.length,fields,screens,rows,sources};
+}
+
+export function checkOcrBatch(runs) {
+  if(!Array.isArray(runs)||!runs.length)throw Error('一括設定に1件以上の診断が必要です。');
+  const groups=new Map();
+  for(const {diagnostic,reference,platform='unknown',captureIds={}} of runs){
+    const report=checkOcr(diagnostic,reference);
+    if(!platforms.has(platform)||!captureIds||Array.isArray(captureIds)||typeof captureIds!=='object'){
+      throw Error('一括設定の端末区分と画像IDを確認してください。');
+    }
+    const indexes=new Set(report.results.map(result=>result.index));
+    const ids=new Map();
+    for(const [index,id] of Object.entries(captureIds)){
+      if(!/^[1-9]\d*$/.test(index)||!indexes.has(Number(index))||typeof id!=='string'||!id.trim()){
+        throw Error('一括設定の画像番号と画像IDを確認してください。');
+      }
+      ids.set(Number(index),id.trim());
+    }
+    const engine=engines.has(diagnostic.engine)?diagnostic.engine:'unknown';
+    const key=JSON.stringify([report.pipeline,platform,engine]);
+    if(!groups.has(key))groups.set(key,{
+      pipeline:report.pipeline,platform,engine,runs:0,initialization:[],elapsed:[],
+      performance:new Map(),verified:new Map(),anonymous:[],duplicateReferences:0,
+    });
+    const group=groups.get(key);
+    group.runs++;
+    if(report.initialSeconds!==null)group.initialization.push(report.initialSeconds);
+    if(report.elapsedSeconds!==null)group.elapsed.push(report.elapsedSeconds);
+    const processed=Array.isArray(diagnostic.timing?.resultIndices)?new Set(diagnostic.timing.resultIndices):null;
+    for(const result of report.results){
+      const id=ids.get(result.index);
+      const image=diagnostic.results[result.index-1];
+      const rawMode=image?.mode??(processed?.has(result.index)||!diagnostic.timing?.retry?diagnostic.timing?.mode:null);
+      const mode=modes.has(rawMode)?rawMode:'unknown';
+      result.mode=mode;
+      if(result.expectedType!==null){
+        if(!id)group.anonymous.push(result);
+        else{
+          const identity=JSON.stringify([mode,id]);
+          const previous=group.verified.get(identity);
+          if(previous&&previous.expectedType!==result.expectedType)throw Error('同じ画像IDに異なる照合画面種別があります。');
+          if(previous)group.duplicateReferences++;
+          group.verified.set(identity,result);
+        }
+      }
+      if(!image||processed&&!processed.has(result.index))continue;
+      const bucketKey=JSON.stringify([result.type,mode]);
+      if(!group.performance.has(bucketKey))group.performance.set(bucketKey,{
+        screen:result.type,mode,captures:new Set(),widths:new Set(),unknownCapture:0,reused:0,measured:[],calls:[],
+      });
+      const bucket=group.performance.get(bucketKey);
+      if(id)bucket.captures.add(id);else bucket.unknownCapture++;
+      if(result.originalSize)bucket.widths.add(result.originalSize.width);
+      if(image.diagnostics?.cacheHit===true)bucket.reused++;
+      else{
+        if(result.seconds!==null)bucket.measured.push(result.seconds);
+        if(result.ocrCalls!==null)bucket.calls.push(result.ocrCalls);
+      }
+    }
+  }
+  return {runs:runs.length,groups:[...groups.values()].map(group=>({
+    pipeline:group.pipeline,platform:group.platform,engine:group.engine,runs:group.runs,
+    initializationSeconds:distribution(group.initialization),elapsedSeconds:distribution(group.elapsed),
+    performance:[...group.performance.values()].map(bucket=>({
+      screen:bucket.screen,mode:bucket.mode,knownCaptures:bucket.captures.size,
+      originalWidths:[...bucket.widths].sort((a,b)=>a-b),unknownCaptureObservations:bucket.unknownCapture,
+      reused:bucket.reused,imageSeconds:distribution(bucket.measured),ocrCalls:distribution(bucket.calls),
+    })),
+    duplicateReferences:group.duplicateReferences,
+    coverage:[...names].flatMap(screen=>[...modes,'unknown'].flatMap(mode=>{
+      const matches=result=>result.expectedType===screen&&result.mode===mode;
+      const known=[...group.verified.values()].filter(matches);
+      const unidentified=group.anonymous.filter(matches);
+      return known.length||unidentified.length?[{screen,mode,identified:coverage(known),unidentified:coverage(unidentified)}]:[];
+    })),
+  }))};
+}
+
 async function readJson(file,label) {
   try{return JSON.parse(await readFile(file,'utf8'));}
   catch{throw Error(`${label}を読み取れません。`);}
 }
 
+async function readBatch(file) {
+  const manifest=await readJson(file,'一括設定JSON');
+  if(!Array.isArray(manifest?.runs)||!manifest.runs.length)throw Error('一括設定に1件以上の診断が必要です。');
+  const folder=dirname(resolve(file));
+  const runs=[];
+  for(const run of manifest.runs){
+    if(typeof run?.diagnostic!=='string'||!run.diagnostic.trim()||
+      (run.reference!==undefined&&(typeof run.reference!=='string'||!run.reference.trim()))){
+      throw Error('一括設定の診断と照合のファイルを確認してください。');
+    }
+    const [diagnostic,reference]=await Promise.all([
+      readJson(resolve(folder,run.diagnostic),'診断JSON'),
+      run.reference===undefined?undefined:readJson(resolve(folder,run.reference),'照合JSON'),
+    ]);
+    runs.push({...run,diagnostic,reference});
+  }
+  return checkOcrBatch(runs);
+}
+
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   try{
     const files=process.argv.slice(2);
-    if(files.length<1||files.length>2)throw Error('npm run check:ocr -- 診断.json [照合.json]');
-    const diagnostic=await readJson(files[0],'診断JSON');
-    const reference=files[1]?await readJson(files[1],'照合JSON'):undefined;
-    console.log(JSON.stringify(checkOcr(diagnostic,reference),null,2));
+    if(files[0]==='--batch'&&files.length===2)console.log(JSON.stringify(await readBatch(files[1]),null,2));
+    else{
+      if(!files.length||files.length>2||files[0]==='--batch'){
+        throw Error('npm run check:ocr -- 診断.json [照合.json]\nnpm run check:ocr -- --batch 一括設定.json');
+      }
+      const diagnostic=await readJson(files[0],'診断JSON');
+      const reference=files[1]?await readJson(files[1],'照合JSON'):undefined;
+      console.log(JSON.stringify(checkOcr(diagnostic,reference),null,2));
+    }
   }catch(error){
     console.error(error.message);
     process.exitCode=1;
