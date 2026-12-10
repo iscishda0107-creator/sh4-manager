@@ -3,8 +3,9 @@
 
 const width=192, height=40, triangleSize=9;
 const redStyles=['逃げ','先行','差し','追込'];
-const greenStyles=new Map([['1','大逃げ'],['3','まくり'],['1234','自在']]);
+const greenStyles=new Map([['1234','自在'],['1','大逃げ'],['3','まくり']]);
 const textStyles=['優馬の逃げ','慧眼自在','暴走','スズカ大逃げ','ディープまくり','直線一気'];
+const styles=Object.freeze({basic:Object.freeze(redStyles),special:Object.freeze([...greenStyles.values(),...textStyles])});
 // This prefix is also an observed display form in both screen families.
 const displayedPrefixes=new Set(['ディープま']);
 
@@ -196,6 +197,6 @@ function resolve(inspection,{text='',score=null,lines}={}){
  return outcome('',reading.candidate||ocrRaw?'text-review':'unknown','review');
 }
 
-const api={inspect,resolve};
+const api={inspect,resolve,styles};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.SH4RunningStyle=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

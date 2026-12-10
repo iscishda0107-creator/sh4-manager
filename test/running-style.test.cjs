@@ -1,6 +1,6 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {inspect,resolve}=require('../site/running-style.js');
+const {inspect,resolve,styles}=require('../site/running-style.js');
 const {blank,fromOCR}=require('../site/model.js');
 
 const colors={background:[39,39,39],gray:[94,94,94],darkGray:[23,23,23],red:[204,48,44],green:[45,145,65],blue:[45,89,169],white:[238,238,238]};
@@ -33,6 +33,9 @@ const plain=sample(1,()=>colors.background);
 const clipped=sample(1,(x,y)=>x>=185&&y>=15&&y<20?colors.white:colors.background);
 
 test('four left-facing triangles resolve all seven official red and green patterns',()=>{
+ assert.deepEqual(styles.basic,triangleCases.slice(0,4).map(([label])=>label));
+ assert.equal(styles.special.length,9);
+ assert.deepEqual(new Set(styles.special),new Set([...triangleCases.slice(4).map(([label])=>label),...textCases]));
  for(const [label,palette] of triangleCases){
   for(const scale of [.47,1,1.54,2]){
    for(const [muted,dark] of [[false,false],[true,true]]){
