@@ -1,0 +1,88 @@
+name: SH4 old URL migration notice
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Source SHA already verified at the new production site
+        type: string
+        required: true
+      version:
+        description: Version already verified at the new production site (for example 1.0.0)
+        type: string
+        required: true
+permissions:
+  contents: read
+  actions: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.repository == 'iscishda0107-creator/sh4-manager' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 22
+      - name: Check that the new production site is up
+        env:
+          REVISION: ${{ inputs.revision }}
+          VERSION: ${{ inputs.version }}
+        run: node scripts/verify-pages.mjs https://sh4-manager.github.io/ "$REVISION" production "$VERSION"
+      - name: Prepare the old URL notice
+        run: |
+          set -euo pipefail
+          mkdir notice
+          cp docs/github-pages/legacy-notice/{index.html,sw.js} notice/
+          for page in 404 about import; do cp notice/index.html "notice/$page.html"; done
+          printf '%s\n' "$GITHUB_SHA" > notice/migration-revision.txt
+      - uses: actions/configure-pages@v6.0.0
+      - uses: actions/upload-pages-artifact@v5.0.0
+        with:
+          path: notice
+      - name: Wait for the Pages artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in {1..12}; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=github-pages" \
+               --jq '.total_count > 0' | grep -qx true; then exit 0; fi
+            sleep 5
+          done
+          echo "::error::GitHub did not list the uploaded Pages artifact."
+          exit 1
+      - id: deployment
+        uses: actions/deploy-pages@v5.0.1
+      - name: Verify the migration notice
+        env:
+          PUBLISHED_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          set -euo pipefail
+          base='https://iscishda0107-creator.github.io/sh4-manager/'
+          [[ "${PUBLISHED_URL%/}/" == "$base" ]]
+          get() { curl -fsS --max-time 10 -H 'Cache-Control: no-cache' "$base$1$query"; }
+          verify() {
+            [[ "$(get migration-revision.txt)" == "$GITHUB_SHA" ]] || return 1
+            [[ "$(get sw.js)" == "$(cat notice/sw.js)" ]] || return 1
+            for page in '' index.html import.html about.html 404.html; do
+              [[ "$(get "$page")" == "$(cat notice/index.html)" ]] || return 1
+            done
+          }
+          for attempt in {1..24}; do
+            query="?migration=$GITHUB_RUN_ID-$attempt"
+            if verify; then
+              echo "Verified the migration notice, Service Worker and revision $GITHUB_SHA at $base"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::The migration notice was not confirmed at the old URL."
+          exit 1
