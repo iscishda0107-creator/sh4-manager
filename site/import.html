@@ -428,8 +428,17 @@ function sourceKey(result,index){
  return result.id+'/'+index;
 }
 function registrationKey(sources){return sources.map(item=>item.key).sort().join(' ');}
+function formState(key){
+ if(importForms.has(key))return importForms.get(key);
+ const sources=new Set(key.split(' '));
+ const previous=[...importForms].filter(([members,state])=>
+  !isRegistered(state)&&members.split(' ').every(member=>sources.has(member)));
+ const previousGroups=previous.filter(([members])=>!previous.some(([other])=>other!==members&&
+  members.split(' ').every(member=>other.split(' ').includes(member))));
+ return previousGroups.length===1?{choices:{...previousGroups[0][1].choices}}:{};
+}
 function formFor(key){
- if(!importForms.has(key))importForms.set(key,{choices:{},acknowledged:{},receipt:crypto.randomUUID()});
+ if(!importForms.has(key))importForms.set(key,{choices:{...formState(key).choices},acknowledged:{},receipt:crypto.randomUUID()});
  return importForms.get(key);
 }
 function isRegistered(state){
@@ -513,7 +522,7 @@ function groupedCandidates(){
  const nameCounts=new Map();
  for(const [first] of groups)nameCounts.set(first.name,(nameCounts.get(first.name)??0)+1);
  return groups.map(group=>{
-  const key=registrationKey(group),state=importForms.get(key)??{};
+  const key=registrationKey(group),state=formState(key);
   const {info,conflicts}=SH4.combineOcrSources(group);
   const stage=group.find(entry=>entry.stage)?.stage;
   const sameCandidate=nameCounts.get(group[0].name)>1;
@@ -538,9 +547,10 @@ function groupedCandidates(){
    rawWarnings.add('同名の別候補があります。元画像と登録先を確認してください。');
    warn('登録先',group[0],'同名の候補があります。登録先を確認してください。','同名の別候補');
   }
-  for(const {項目,候補} of conflicts){
+  for(const conflict of conflicts){
+   const {項目,候補}=conflict;
    rawWarnings.add(`${項目}：画像によって値が異なります。反映する値を確認してください。`);
-   if(!Object.hasOwn(state.choices??{},項目))
+   if(registration.choiceIndex(conflict,state)===undefined)
     warn(項目,group[0],'画像ごとに認識結果が異なります。反映する値を選択してください。',JSON.stringify(候補.map(option=>option.値)));
   }
   const candidate={
@@ -670,14 +680,15 @@ function destinationPanel({key,state,candidate,sameCandidate},selected){
   if(changes.length)body.append(el('h4','更新する項目'),diff);
   else body.append(el('p','変更候補はありません。','muted'));
  }
- for(const {項目,候補} of candidate.矛盾??[]){
+ for(const conflict of candidate.矛盾??[]){
+  const {項目,候補}=conflict;
   const choices=[['','選択してください'],['skip','反映しない'],
    ...候補.map(({値},index)=>[String(index),`${index+1}. ${項目==='戦績'?
     [値.出走回数&&値.出走回数+'戦',値.勝利数&&値.勝利数+'勝'].filter(Boolean).join('・')||'詳細戦績':値||'なし'}`])];
-  const current=state.choices?.[項目];
+  const current=registration.choiceIndex(conflict,state);
   const field=reviewField(項目,choices,current===-1?'skip':current,value=>updateImportForm(key,form=>{
    if(value==='')delete form.choices[項目];
-   else form.choices[項目]=value==='skip'?-1:Number(value);
+   else form.choices[項目]=value==='skip'?null:JSON.stringify(候補[Number(value)].値);
    delete form.error;
   }));
   field.dataset.conflictField=項目;

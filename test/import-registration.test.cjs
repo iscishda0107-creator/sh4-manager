@@ -96,3 +96,12 @@ test('traits conflict only on observed values, including explicit absence',()=>{
  const conflict=M.combineOcrSources([{info:{特性:''},traitState:'none',source:'二枚目'},source]);
  assert.deepEqual(conflict.conflicts[0].候補.map(option=>option.値),['','京都巧者']);
 });
+
+test('a chosen OCR value is retained by value when an additional image changes option order',()=>{
+ const first={値:'800',出典:['画像1']}, second={値:'900',出典:['画像2']};
+ const state={choices:{獲得賞金:JSON.stringify(second.値)}};
+ const record=values=>({馬名:'確認用の合成馬',情報:{},矛盾:[{項目:'獲得賞金',候補:values}]});
+ assert.equal(I.editState(record([first,second]),state).情報.獲得賞金,'900');
+ assert.equal(I.editState(record([second,first]),state).情報.獲得賞金,'900');
+ assert.equal(I.editState(record([first]),state).情報.獲得賞金,undefined);
+});

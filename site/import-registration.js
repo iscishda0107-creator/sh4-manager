@@ -6,8 +6,17 @@
  const existingHorse=id=>'horse:'+id;
  const draftKey=model.storageKeys.draft+':review';
 
+ function choiceIndex(conflict,state){
+  const value=state.choices?.[conflict.項目];
+  if(value===null)return -1;
+  if(typeof value!=='string')return undefined;
+  const index=conflict.候補.findIndex(option=>JSON.stringify(option.値)===value);
+  return index<0?undefined:index;
+ }
+
  function editState(candidate,state){
-  const selected=model.chooseOcrValues(candidate,new Map(Object.entries(state.choices??{})));
+  const choices=new Map((candidate.矛盾??[]).map(conflict=>[conflict.項目,choiceIndex(conflict,state)]));
+  const selected=model.chooseOcrValues(candidate,choices);
   if(state.status)selected.情報.状態=state.status;
   return selected;
  }
@@ -65,7 +74,7 @@
   return root.navigator?.locks?.request(model.storageKeys.horses,callback)??callback();
  }
 
- const api={newHorse,existingHorse,editState,destination,register,readDraft,writeDraft,withImportLock};
+ const api={newHorse,existingHorse,choiceIndex,editState,destination,register,readDraft,writeDraft,withImportLock};
  if(typeof module!=='undefined')module.exports=api;
  else root.SH4ImportRegistration=api;
 })(globalThis);
