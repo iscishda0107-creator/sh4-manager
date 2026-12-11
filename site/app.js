@@ -674,8 +674,12 @@ function edit(record,{idx=null,warnings=[],route,quickFrom}={}){
     report('計算値を反映しました。保存前に確認してください。');
    }));
  }
- const pedigree=section('配合元',breedingEditor(h,updateGeneration));
- pedigree.open=h.配合元.length>0;
+ const sources=breedingEditor(h,updateGeneration);
+ const pedigree=quick?E('section',undefined,'edit-section edit-section-open'):section('配合元',sources);
+ if(quick){
+  pedigree.append(E('h2','配合元','edit-section-title'),sources);
+  p.append(pedigree);
+ }else pedigree.open=h.配合元.length>0;
  if(isNew)pedigree.append(note('新規登録時は、確認のうえ登録した配合元を殿堂馬に変更します。'));
  if(idx!==null){
   const label=E('label','認識結果・警告・登録先を確認しました','inline-check');
@@ -699,7 +703,7 @@ function edit(record,{idx=null,warnings=[],route,quickFrom}={}){
   }catch(e){
    report(e.message,true);
    if(race&&/^(?:詳細戦績|出走回数|勝利数|勝率|連対率)/.test(e.message))race.open=true;
-   if(/^配合元/.test(e.message))pedigree.open=true;
+   if(!quick&&/^配合元/.test(e.message))pedigree.open=true;
    for(const [key,input] of inputs){
     if(e.message.startsWith(key)&&input.closest('details'))input.closest('details').open=true;
    }
