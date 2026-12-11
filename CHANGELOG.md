@@ -6,7 +6,7 @@
 - 最大8頭の配合元を登録できる。登録済みの配合関係を全画面の系統樹に表示し、ドラッグ・ピンチと詳細画面への移動に対応した。
 - ブラウザや端末の戻る操作で一覧の条件と表示位置、選択タブ、系統樹の表示位置を復元する。
 - 旧保存データを保持しながら、父母の参照を配合元へ引き継ぐ。新旧JSONの復元、書き出しと確認を経た登録馬の全削除に対応した。
-- 既存の正式公開URLに配信した。開発版は専用URLと別の保存キー・Service Workerを引き続き使用する。 [正式版](https://iscishda0107-creator.github.io/sh4-manager/) · [公開・検証記録](docs/development.md#ver100の正式公開) · [リリースタグ](https://github.com/iscishda0107-creator/sh4-manager/tree/v1.0.0)
+- 同日、正式版を専用URLへ移行した。Ver.1.0.0の承認済みタグを使用し、ルート配信とホーム画面用アイコンを調整した。旧URLの端末内データは保持され、開発版は専用URLで運用を続ける。 [正式版](https://sh4-manager.github.io/) · [移行・検証記録](docs/development.md#正式版urlの移行) · [リリースタグ](https://github.com/iscishda0107-creator/sh4-manager/tree/v1.0.0)
 
 ## 1.0.0-rc.1
 

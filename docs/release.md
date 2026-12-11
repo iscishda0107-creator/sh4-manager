@@ -2,23 +2,20 @@
 
 ## 配信を分ける
 
-| | 正式公開 | 開発版 |
+| 役割 | リポジトリ | URL・実行条件 |
 | --- | --- | --- |
-| ブランチ | `main`。ユーザー承認後に検証済みの変更を反映 | `develop`。通常の改善とCI |
-| 配信 | 既存の GitHub Pages | [開発版専用のGitHub Pages](https://iscishda0107-creator.github.io/sh4-manager-dev/)。Cloudでは作業中のプレビューも可能 |
-| 保存 | 新しい `sh4-manager-v2`、保持する `sh4-manager-v1`、旧枠、バックアップ関連キー | 開発版専用の `sh4-dev-*`。同一オリジンの専用パスでも本番キーを参照しない |
-| ワーカー | 既存のスコープを使い、画面用キャッシュをリリース番号ごとに管理 | 開発版専用スコープと別の画面用キャッシュ |
-| 版表示 | 正式公開時に `Ver.1.0.0` などを配布時に表示 | `Ver.1.0.0-dev.1` などの開発版表示 |
+| ソース・開発管理 | `iscishda0107-creator/sh4-manager` | `develop` で開発とCI。ソースの `main` と正式タグはユーザー承認後に反映。 |
+| 正式版配信先 | `sh4-manager/sh4-manager.github.io` | [新しい正式版URL](https://sh4-manager.github.io/)。配信専用リポジトリで承認済みタグ・コミットを指定して手動配信。 |
+| 開発版配信 | `iscishda0107-creator/sh4-manager-dev` | [開発版](https://iscishda0107-creator.github.io/sh4-manager-dev/)。CI成功済みの `develop` を定期配信。 |
+| 旧正式版 | `iscishda0107-creator/sh4-manager` のPages | [旧URLの移転案内](https://iscishda0107-creator.github.io/sh4-manager/)。 |
 
-GitHub Pagesの同一オリジンに別パスを置くと、保存領域をブラウザが分離しない。Cloudプレビューは別オリジンで、稼働中の環境と既存のCodex認証を使う。常設Pagesは専用パスの本番と別のリポジトリに置く。アプリ内のログインは不要。
+現在の移行状況は [SH4-DEC-006](pending-decisions.md#sh4-dec-006) を参照。新しい正式版は開発版・旧正式版とは別オリジンで、保存領域、Service Worker、Cache Storageはブラウザが分離する。新URLは空のデータから開始する。旧URLからの自動移行や保存領域の消去は行わない。開発版の専用キーとスコープも引き続き使用する。ログインや有料ドメインは不要。
 
-`develop` で `npm ci`、`npm test`、`npm run build`、`python3 prepare_models.py` を実行し、CloudのHTTPプレビュー用ポート3000で `npm run preview` を実行する。配信対象は `site/` だけ。開発版を開いたら合成馬データの登録ボタンで画面を試せる。開発版で本番のバックアップを復元する必要はない。
-
-基本デザイン・実機確認・正式公開の状況は、`develop` の [ユーザー確認待ち台帳](https://github.com/iscishda0107-creator/sh4-manager/blob/develop/docs/pending-decisions.md) で確認する。正式公開の承認では候補のコミット、変更履歴、検証済みと未確認の範囲を提示する。
+`develop` のローカル検証は `npm ci`、`npm test`、`npm run build`、`python3 prepare_models.py` の順。公開対象は `site/` のみ。検証にはテスト用の馬データを使う。
 
 ## 常設の開発版GitHub Pages
 
-専用リポジトリ `iscishda0107-creator/sh4-manager-dev` を使い、`/sh4-manager-dev/` に配信する。 [初回配信の実行結果](https://github.com/iscishda0107-creator/sh4-manager-dev/actions/runs/48539981881)公開版オリジン上で開発版が動くのはこの専用パスの範囲内。開発版の保存キー、バックアップ日時、候補と一覧条件の一時保存を `sh4-dev-` で分離し、旧保存の引き継ぎも開発版のキーだけを使う。Service Workerは各プロジェクトのパスをスコープとし、画面用キャッシュは開発版の接頭辞とスコープを使う。OCRモデルとWASMのキャッシュはサイトごとのパスを使う。通常の操作による相互干渉を防ぐための分離であり、同一オリジンを共有する点は維持される。別のGitHub所有者や利用可能な独自ドメインがある場合は別オリジンを選べる。
+専用リポジトリ `iscishda0107-creator/sh4-manager-dev` は、旧正式版と同じオリジンの `/sh4-manager-dev/` を使用する。開発版の保存キー、バックアップ日時、認識候補や一覧条件は `sh4-dev-` で分離し、Service Workerやキャッシュも専用のスコープと名前で管理する。新正式版はこのオリジンと分離される。 [初回配信の実行結果](https://github.com/iscishda0107-creator/sh4-manager-dev/actions/runs/48539981881)
 
 1. GitHubの所有者が `sh4-manager-dev` を公開リポジトリとして作成する。Codexの連携が選択リポジトリ方式の場合はこのリポジトリを追加する。初回の権限設定と配信は [SH4-DEC-004](pending-decisions.md#sh4-dec-004) に記録済み。
 2. [開発版ワークフロー](github-pages/development-pages.yml) を専用リポジトリの既定ブランチの `.github/workflows/pages.yml` に置き、そのリポジトリのPagesのソースをGitHub Actionsに設定する。公開版リポジトリの設定はそのまま使う。
@@ -27,17 +24,16 @@ GitHub Pagesの同一オリジンに別パスを置くと、保存領域をブ�
 
 ## 正式リリースとロールバック
 
-本番の旧Pages自動配信ワークフローを停止し、移行前の公開コミットを `stable-before-v1` で参照する。動作している公開版とURLを維持する。元のリポジトリでは `develop` のpushでテストとビルドを実行し、開発版専用リポジトリのワークフローが成功済みの版を取得して配信する。
+1. 候補のコミット、変更点、テスト、未確認の実機項目を示して、正式公開の承認を得る。ソースリポジトリの `main` に承認されたコミットを反映し、そのコミットに正式タグを付ける。Ver.1.0.0は既存のタグ `v1.0.0` とコミット `b8f14b0f01eb178166e4a0cdd9744afdfa805c34` を使用する。
+2. 初回のみ、配信専用リポジトリで **Settings → Pages → Build and deployment → Source → GitHub Actions** を選ぶ。更新のたびに配信先や設定を作り直す必要はない。 [新サイトのPages設定](https://github.com/sh4-manager/sh4-manager.github.io/settings/pages)
+3. 配信専用リポジトリの **SH4 production Pages** を `main` から手動実行する。例は `gh workflow run pages.yml --repo sh4-manager/sh4-manager.github.io --ref main -f tag=v1.0.0 -f revision=b8f14b0f01eb178166e4a0cdd9744afdfa805c34`。ワークフローは正式タグが指定したSHAと一致し、ソースの `main` に含まれている場合のみビルドする。定期実行とpush時の自動配信はない。 [新正式版ワークフロー](https://github.com/sh4-manager/sh4-manager.github.io/actions/workflows/pages.yml)
+4. 配信先で `revision.txt`（ソースのSHA）、`deployment.txt`（配信専用リポジトリのSHA）、正式版の版表示、トップ・取り込み・ガイド、Service Worker、モデル、WASM、PWAマニフェストとアイコンを照合する。配信後検証が成功してから、合成データで保存、再読込、オフライン閲覧、他の配信先との分離を確認する。
+5. 初回移行のみ、新URLで手順4が完了してからソースリポジトリの **SH4 old URL migration notice** を `main` から手動実行する。例は `gh workflow run legacy-move-notice.yml --repo iscishda0107-creator/sh4-manager --ref main -f revision=b8f14b0f01eb178166e4a0cdd9744afdfa805c34 -f version=1.0.0`。旧URLのトップ、取り込み、ガイドに同じ案内と新URLへのリンクを表示する。旧URLをホーム画面に追加していた端末では、新URLから追加し直す。
+6. 将来の更新を切り戻す場合は、承認後に新正式版の配信ワークフローへ直前の安定タグとその完全なSHAを指定して再配信する。新URLの初回配信に問題が発生した場合は旧URLを維持する。移転案内の配信後に旧URLへ戻す必要が生じた場合は、承認後に `gh workflow run pages.yml --repo iscishda0107-creator/sh4-manager --ref main -f tag=v1.0.0` で旧URLのアプリを復元できる。旧来の `stable-before-v1` は旧URLのVer.1.0.0以前の切り戻し用。新URLと旧URLの端末内データは各URLに残る。
 
-1. 候補コミットを固定し、リリース前チェック、Android実機でユーザーが確認した範囲、Chromium・WebKitの結果、更新履歴を提示する。iPhone実機はユーザーの指定によりVer.1.0.0公開後に確認する。正式公開の明示承認を得るまで `main`、公開タグ、本番ワークフローに手を加えない。
-2. 承認された候補と `main` の関係を `git merge-base --is-ancestor` で確認し、`git merge --ff-only <承認されたコミット>` で反映する。同じコミットに `v1.0.0` の注釈付きタグを作成し、`main` とタグを送る。
-3. `main` に手動実行専用ワークフローが入ったことを確認してからワークフローを有効化する。承認後に `gh workflow run pages.yml --ref main -f tag=v1.0.0` を実行する。ワークフローは `main` の履歴に属するタグのみを配信する。
-4. 配信ワークフローで本番URL、`revision.txt`、`正式公開版 · Ver.1.0.0`、トップ・取り込み・利用ガイド、Service Worker、モデル、WASMの応答を照合する。公開後の動作確認には合成データの試験プロファイルを使う。ワークフロー全体の正常終了まで記録する。
-5. 問題時は承認を得たうえで同じ手動ワークフローに直前の安定タグを指定する。初回の切り戻し先は `stable-before-v1`。`gh workflow run pages.yml --ref main -f tag=stable-before-v1` を使い、上書きや本番の保存領域の消去をせずに配信リビジョンを確認する。利用者は既存URLで新しい接続時に切り戻しを受け取る。手動で保存領域を消去する必要はない。新しいService Workerが有効になると同じ配信先の古い画面用キャッシュを整理する。
+Ver.1.0.0のルート配信用調整は配布物にのみ適用する。変更は `release.js` の公開オリジン判定、`index.html` のApple用アイコンリンク、`manifest.webmanifest` のPNGアイコン参照。既存の馬アイコンSVGから192pxと512pxのPNGを追加した。マニフェストの相対 `start_url` と `scope`、Service Worker、アプリ本体、OCRモデル、保存形式はリリースの内容を使う。 [ルート用のビルド処理](https://github.com/sh4-manager/sh4-manager.github.io/blob/main/prepare-root.mjs)
 
-更新を待つタブが開いている間は、旧版のオフライン用ファイルを保持する。切り替えはService Workerの通常の動作に従う。正式公開と切り戻しの確認では、通信切断中の一覧表示、保存済みの馬データ、OCRモデル用キャッシュの保持も確認する。
-
-新形式の版は更新前の保存先を保持するため、旧版への切り戻し中は更新前のデータを参照できる。最大8頭の配合元や更新後の編集は新形式の保存先に残り、旧版には表示されない。新形式へ再更新すると保持した内容から再開する。切り戻し中に旧形式側を更新した場合、新形式へ戻った時点で警告を出し、確認前の上書きを止める。「バックアップ・復元」から両方のJSONを書き出せる。「新形式のデータで続ける」を選ぶと新形式の作業を再開し、旧形式の内容は引き続き保存される。両方の編集内容を自動で統合する機能はない。
+同じURL内で旧形式との互換が必要な場合、新形式の版は旧形式を保持する。旧形式の版へ切り戻すと旧形式の記録を参照できる。切り戻し中に旧形式も編集した場合は、再更新時に上書き競合を通知し、新旧を別々のJSONに書き出せる。
 
 ## 正式公開前の確認
 

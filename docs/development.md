@@ -1,6 +1,6 @@
 # 完成に向けた開発記録
 
-更新日 2026-12-10。[現行仕様](specification.md)と[開発ルール](../AGENTS.md)も参照。
+更新日 2026-12-11。[現行仕様](specification.md)と[開発ルール](../AGENTS.md)も参照。
 
 ## 保存方針
 
@@ -248,13 +248,21 @@ Android実機ではユーザーが開発版の画面表示と操作性を確認�
 
 ### Ver.1.0.0の正式公開
 
-2026-12-11 02:32:28 UTC（11:32:28 JST）、承認を受けた `b8f14b0f01eb178166e4a0cdd9744afdfa805c34` を `main` と注釈付きタグ `v1.0.0` に反映し、既存のURLへ公開した。日時はGitHub Pagesのデプロイ成功記録。ワークフローでテスト62件とビルドに成功し、公開先で同じリビジョン、正式公開版Ver.1.0.0、トップ・取り込み・利用ガイド、Service Worker、OCRモデル・WASMを含む参照資産38件を照合した。 [正式版](https://iscishda0107-creator.github.io/sh4-manager/) · [配信と検証](https://github.com/iscishda0107-creator/sh4-manager/actions/runs/48698812291) · [更新履歴](../CHANGELOG.md#100--2026-12-11)
+2026-12-11 02:32:28 UTC（11:32:28 JST）、承認を受けた `b8f14b0f01eb178166e4a0cdd9744afdfa805c34` を `main` と注釈付きタグ `v1.0.0` に反映し、移行前のURLへ公開した。日時はGitHub Pagesのデプロイ成功記録。ワークフローでテスト62件とビルドに成功し、公開先で同じリビジョン、正式公開版Ver.1.0.0、トップ・取り込み・利用ガイド、Service Worker、OCRモデル・WASMを含む参照資産38件を照合した。 [初回の配信と検証](https://github.com/iscishda0107-creator/sh4-manager/actions/runs/48698812291) · [更新履歴](../CHANGELOG.md#100--2026-12-11)
 
 公開先でChromiumとLinux WebKitを使い、旧形式の読み込み、8頭の配合元の登録、系統樹の操作、新旧JSONの復元、オフラインの利用ガイドと正式版の表示を合成データで確認した。Chromiumでは、履歴からの画面状態の復元と、同一オリジンでの開発版と正式版の保存キー・Service Worker・キャッシュの分離も確認した。試験には専用のブラウザプロファイルを作成した。
 
 公開先のPP-OCRv6 mediumをChromium・WASMで動かし、幅327pxの合成適性画像で16項目が一致した。初回の初期化は13.77秒、画像処理は27.78秒、全体は41.55秒だった。開発環境での1回の計測値で、スマートフォンでの性能や全画面の精度は継続して測る。
 
 準備済みの切り戻し先は `stable-before-v1`（`e307625db595d2bbada1b8c7a0b12166484f5ed4`）。開発版は専用URLで運用を続ける。OCRの速度・精度と初期化、Android・iPhoneの互換性、実運用で見つかった不具合は引き続き `develop` で扱う。iPhone実機は公開後に確認する。 [開発版](https://iscishda0107-creator.github.io/sh4-manager-dev/) · [実機確認の範囲](pending-decisions.md#sh4-dec-002)
+
+### 正式版URLの移行
+
+2026-12-11 02:57:43 UTC（11:57:43 JST）、`sh4-manager/sh4-manager.github.io` のGitHub PagesにVer.1.0.0を配信した。ソースは承認済みの `b8f14b0f01eb178166e4a0cdd9744afdfa805c34`、配信設定は `25dcf6aec7197674a03ba9c6d4ee1ddbd58e0bcc`。既存のタグ `v1.0.0` は同じコミットを指す。通常の正式版ビルドに加え、配布物の `release.js` の公開オリジン判定、`index.html` のApple用アイコンリンク、`manifest.webmanifest` のアイコン参照だけを更新し、既存SVGから192pxと512pxのPNGを追加した。 `deployment.txt` で配信設定のSHAも照合できる。 [新正式版](https://sh4-manager.github.io/) · [配信設定](https://github.com/sh4-manager/sh4-manager.github.io/commit/25dcf6aec7197674a03ba9c6d4ee1ddbd58e0bcc) · [配信後検証](https://github.com/sh4-manager/sh4-manager.github.io/actions/runs/48702072149)
+
+CIのテスト62件・ビルド、公開先でのリビジョン、正式版表示、トップ・取り込み・利用ガイド、Service Worker、OCRモデル・WASMほか参照資産38件とルートのマニフェスト・アイコンの照合が成功した。ChromiumとLinux WebKitの試験プロファイルで、画面遷移、オフライン閲覧と新旧・開発版の端末内データの分離を確認した。ChromiumのPWAインストール条件チェックはエラー0件。新URLで実際にOCRを動かし、合成適性画像の16項目が一致した。Android・iPhone実機でのホーム画面への追加と起動は未確認。
+
+新URLの動作確認の後、03:00:27 UTC（12:00:27 JST）に旧URLの移転案内を配信した。トップ・取り込み・利用ガイドから新URLに移動できる。旧アプリのService Workerを使用しているChromiumプロファイルから、旧URLの案内への切り替え、オフラインでの案内表示、旧URLのローカル保存の保持、開発版の継続を合成データで確認した。正式版の今後の切り戻しは新URLで直前の安定タグ・SHAを指定する。今回の移行を戻す場合は旧URLに `v1.0.0` のアプリを再配信できる。 [旧URLの配信後検証](https://github.com/iscishda0107-creator/sh4-manager/actions/runs/48702455376) · [運用手順](release.md#正式リリースとロールバック)
 
 ### ガイドと配布ライセンス
 
