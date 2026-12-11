@@ -54,7 +54,7 @@ button[hidden]{display:none}
  </div>
 </dialog>
 
-<script src="release.js?v=11"></script><script src="navigation.js?v=3"></script><script src="model.js?v=11"></script><script src="import-registration.js?v=1"></script><script src="import-review.js?v=1"></script><script src="import-image-viewer.js?v=1"></script><script src="titles.js?v=1"></script><script src="running-style.js?v=5"></script><script src="layout.js?v=18"></script><script src="speed.js?v=11"></script><script src="paddle-adapter.js?v=20"></script><script>
+<script src="release.js?v=12"></script><script src="navigation.js?v=3"></script><script src="model.js?v=11"></script><script src="import-registration.js?v=1"></script><script src="import-review.js?v=1"></script><script src="import-image-viewer.js?v=1"></script><script src="titles.js?v=1"></script><script src="running-style.js?v=5"></script><script src="layout.js?v=18"></script><script src="speed.js?v=11"></script><script src="paddle-adapter.js?v=20"></script><script>
 'use strict';
 if(!SH4Release.allowed){document.body.textContent='この版は配信用のURLで開いてください。';throw Error('Unexpected SH4 deployment path');}
 const $=id=>document.getElementById(id), types={auto:'自動判定',list:'自己所有馬一覧',detail:'現役馬・戦績',titles:'現役馬・タイトル',apt:'現役馬・適性',hallApt:'殿堂馬・適性',hallStats:'殿堂馬・現役戦績',crown:'戴冠情報（部分画像）',other:'その他'};
@@ -63,9 +63,9 @@ let horseStorage=null, registrationError='', registering=false, draftAtRisk=fals
 let queue=[], results=restored.results, busy=false, cancelled=false, phase='', loadTimer=null, runStats=null, ocrCalls=0, pixelCache=new WeakMap(), imageProfile=null;
 let engine="medium", activeEngine=null; let mode="fast", desiredWhitelist="", lastProgress=0, controller=null;
 let headerCache, modelPreparation;
-const sessionCache=new SH4Speed.Cache(32,24*1024*1024);
+let sessionCache=new SH4Speed.Cache();
 const precisionReviews=new WeakMap();
-let leavingImport=false;
+let leavingImport=false, clearedOnExit=false;
 function hasImportWork(){
  return busy||registering||retryItems().length>0||
   results.some(result=>result.entries.some((_,index)=>!registeredSource(sourceKey(result,index))));
@@ -102,8 +102,23 @@ window.addEventListener('beforeunload',event=>{
  event.preventDefault();
  event.returnValue='';
 });
-window.addEventListener('pageshow',()=>{leavingImport=false;});
-window.addEventListener('pagehide',saveImportDraft);
+window.addEventListener('pageshow',()=>{
+ leavingImport=false;
+ if(clearedOnExit){
+  clearedOnExit=false;
+  window.scrollTo(0,0);
+ }
+});
+window.addEventListener('pagehide',()=>{
+ if(!results.some(result=>result.entries.length)||hasImportWork()){
+  saveImportDraft();
+  return;
+ }
+ sessionCache=new SH4Speed.Cache();
+ clearImportBatch();
+ imageViewer.close();
+ clearedOnExit=true;
+});
 
 function el(tag,txt,cls){const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e;}
 function previewImage(url,alt){
@@ -148,10 +163,24 @@ $('files').onchange=e=>{
  if(files.length&&results.length)$('status').textContent=`画像を${files.length}枚追加しました。未処理・失敗分だけ再試行できます。`;
  renderQueue();
 };
+function clearImportBatch(){
+ const previous=[...queue,...results];
+ queue=[];
+ results=[];
+ importForms.clear();
+ runStats=null;
+ releaseUnusedImages(previous);
+ saveImportDraft();
+ renderQueue();
+ renderResults();
+ renderRunTiming();
+ $('progress').value=0;
+ $('status').textContent='待機中';
+}
 $('clear').onclick=()=>{
  if(results.some(result=>result.entries.length)&&!confirm('選んだ画像とこの画面の認識結果を消しますか？保存済みの馬データは保持します。'))return;
  if(reviewSession)importHistory.back();
- const previous=[...queue,...results];queue=[];results=[];importForms.clear();saveImportDraft();runStats=null;releaseUnusedImages(previous);renderQueue();renderResults();renderRunTiming();$('progress').value=0;$('status').textContent='待機中';
+ clearImportBatch();
 };
 $('stop').onclick=()=>{cancelled=true;controller?.abort();$('status').textContent='中止しています';};
 function check(){if(cancelled)throw Error('中止しました');}
