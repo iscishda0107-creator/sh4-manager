@@ -1,6 +1,6 @@
 'use strict';
 if(!SH4Release.allowed){document.body.textContent='この版は配信用のURLで開いてください。';throw Error('Unexpected SH4 deployment path');}
-const $=x=>document.getElementById(x),M=SH4,root=$('screen'),msg=$('message');let horses=[],tab='active',pending=[],current=null;let storageOK=false,loadedRaw=null,loadedLegacyRaw=null,legacyDigest=null,storageConflict=false,migration=null;const treeViews=new Map();
+const $=x=>document.getElementById(x),M=SH4,root=$('screen'),msg=$('message');let horses=[],tab='active',pending=[],current=null;let storageOK=false,loadedRaw=null,loadedLegacyRaw=null,storageSnapshot=null,storageConflict=false,migration=null;const treeViews=new Map();
 const E=(tag,text,cls)=>{let e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};const B=(text,fn,cls)=>{let b=E('button',text,cls);b.type='button';b.onclick=fn;return b;};const panel=()=>E('section',undefined,'panel');const note=t=>E('p',t,'muted');const say=(s,err=false)=>{msg.textContent=s;msg.className=err?'warn':'';};const keys=M.storageKeys;
 const samples=SH4Release.channel==='development'?globalThis.SH4Samples:null;
 const quickRegistrationLabel='＋ 簡易登録';
@@ -71,42 +71,24 @@ const chrome=SH4Nav.mount({active:'top',title:'トップページ',onSelect(key,
 function currentBackupRaw(){
  return localStorage.getItem(keys.horses)??localStorage.getItem(keys.legacyHorses);
 }
+function useStorage(snapshot){
+ storageSnapshot=snapshot;
+ ({raw:loadedRaw,legacyRaw:loadedLegacyRaw,horses,conflict:storageConflict}=snapshot);
+ storageOK=true;
+}
 async function load(){
  try{
-  loadedRaw=localStorage.getItem(keys.horses);
-  loadedLegacyRaw=localStorage.getItem(keys.legacyHorses);
-  legacyDigest=loadedLegacyRaw===null?null:await snapshotDigest(loadedLegacyRaw);
-  if(loadedRaw!==null){
-   const saved=JSON.parse(loadedRaw);
-   if(saved.schema!==M.schema||!(saved.legacyDigest===null||/^[a-f0-9]{64}$/.test(saved.legacyDigest)))
-    throw Error('新形式の保存データを確認できません');
-   horses=M.checkBackup(saved);
-   storageConflict=saved.legacyDigest!==legacyDigest;
-  }else{
-   horses=loadedLegacyRaw===null?[]:M.checkBackup(JSON.parse(loadedLegacyRaw));
-   storageConflict=false;
-  }
-  storageOK=true;
+  useStorage(await M.readHorseStorage(localStorage));
   if(storageConflict)say('旧版で保存データが変更されました。「バックアップ・復元」で確認してください。',true);
  }catch(e){
-  horses=[];storageOK=false;say('保存データを読み込めません。上書きしません：'+e.message,true);
+  storageSnapshot=null;horses=[];storageOK=false;say('保存データを読み込めません。上書きしません：'+e.message,true);
  }
 }
 function assertStorageUnchanged(acceptLegacyChange=false){
- if(!storageOK)throw Error('保存データを読み込めないため上書き禁止');
- if(localStorage.getItem(keys.horses)!==loadedRaw||localStorage.getItem(keys.legacyHorses)!==loadedLegacyRaw){
-  throw Error('別の画面で保存データが更新されました。入力内容を控え、ページを再読み込みしてからやり直してください。');
- }
- if(storageConflict&&!acceptLegacyChange)throw Error('「バックアップ・復元」で旧版の変更を確認してください。');
+ M.assertHorseStorage(localStorage,storageSnapshot,acceptLegacyChange);
 }
 function persist(next,acceptLegacyChange=false){
- M.checkBackup({schema:M.schema,horses:next});
- assertStorageUnchanged(acceptLegacyChange);
- const raw=JSON.stringify({schema:M.schema,horses:next,legacyDigest});
- localStorage.setItem(keys.horses,raw);
- loadedRaw=raw;
- horses=next;
- storageConflict=false;
+ useStorage(M.writeHorseStorage(localStorage,storageSnapshot,next,{acceptLegacyChange}));
 }
 function takePending(){try{pendingRaw=sessionStorage.getItem(keys.draft);pending=JSON.parse(pendingRaw||'[]');if(!Array.isArray(pending))pending=[];}catch{pending=[];}}
 function savePending(){try{const raw=JSON.stringify(pending);sessionStorage.setItem(keys.draft,raw);pendingRaw=raw;}catch{say('認識候補の一時保存に失敗しました',true);}}
@@ -415,16 +397,14 @@ function review(i,previous,destination=tab){
   }
   resolution.append(details);
  }
- const matches=[],others=[];
- let sameName=false;
- for(const h of horses){
-  const differences=M.ocrIdentityDifferences(c,h);
-  if(!differences.includes('馬名'))sameName=true;
+ const destinations=M.ocrDestinations(c,horses);
+ const asOption=h=>{
   const info=[h.世代数?h.世代数+'代':'',h.性別,h.毛色,h.状態,
    h.馬体重?h.馬体重+'kg':'',h.獲得賞金?h.獲得賞金+'枚':''];
-  const option={value:h.id,label:`${h.馬名}（${info.filter(Boolean).join(' / ')}）`};
-  (differences.length?others:matches).push(option);
- }
+  return {value:h.id,label:`${h.馬名}（${info.filter(Boolean).join(' / ')}）`};
+ };
+ const matches=destinations.matches.map(asOption),others=destinations.others.map(asOption);
+ const sameName=destinations.sameName.length>0;
  let newRecord='new';
  while(horses.some(h=>h.id===newRecord))newRecord+='-';
  let target=previous?.target??(sameName?'':newRecord);
@@ -1028,10 +1008,7 @@ function lastBackup(){
   return Number.isFinite(time)?new Date(time):null;
  }catch{return null;}
 }
-async function snapshotDigest(raw){
- const result=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw??''));
- return Array.from(new Uint8Array(result),byte=>byte.toString(16).padStart(2,'0')).join('');
-}
+const snapshotDigest=M.snapshotDigest;
 async function recordBackup(raw){
  const date=new Date().toISOString();
  let dateRecorded=false;

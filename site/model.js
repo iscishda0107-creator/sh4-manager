@@ -32,6 +32,15 @@ function ocrChanges(candidate, horse) {
  }
  return changes;
 }
+function ocrDestinations(candidate, horses) {
+ const matches=[],others=[],sameName=[];
+ for(const horse of horses){
+  const differences=ocrIdentityDifferences(candidate,horse);
+  if(!differences.includes('馬名'))sameName.push(horse);
+  (differences.length?others:matches).push(horse);
+ }
+ return {matches,others,sameName};
+}
 const raceFields=['出走回数','勝利数','勝率','連対率','詳細戦績'];
 function ocrGroups(entries) {
  const byName=new Map();
@@ -57,8 +66,14 @@ function ocrGroups(entries) {
 }
 function combineOcrSources(sources) {
  const values=new Map(), races=[];
- for(const {info,source} of sources){
+ for(const {info,source,traitState} of sources){
   const race={};
+  if(traitState==='none'&&!info.特性){
+   if(!values.has('特性'))values.set('特性',new Map());
+   const byValue=values.get('特性');
+   if(!byValue.has(''))byValue.set('',[]);
+   byValue.get('').push(source);
+  }
   for(const [key,value] of Object.entries(info)){
    const confirmedNoTitles=key==='獲得タイトル'&&info.獲得タイトル件数==='0';
    if(key==='馬名'||value==null||(value===''&&!confirmedNoTitles))continue;
@@ -273,5 +288,36 @@ function copyLegacyRecords(storage,source){
  }
  storage.setItem(storageKeys.legacyHorses,source.raw);
 }
-const api={schema,sourceLimit,sourceSexes,sexForState,offspringGeneration,breedingGraph,familyFrom,grades,apt,states,strength,counts,fields,blank,fromOCR,ocrRunningStyle,ocrIdentityDifferences,ocrChanges,ocrGroups,combineOcrSources,chooseOcrValues,totals,save,checkBackup,storageKeys,legacyRecords,legacySelection,copyLegacyRecords};if(typeof module!=='undefined')module.exports=api;else root.SH4=api;
+async function snapshotDigest(raw){
+ const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw??''));
+ return Array.from(new Uint8Array(bytes),byte=>byte.toString(16).padStart(2,'0')).join('');
+}
+async function readHorseStorage(storage){
+ const raw=storage.getItem(storageKeys.horses), legacyRaw=storage.getItem(storageKeys.legacyHorses);
+ const legacyDigest=legacyRaw===null?null:await snapshotDigest(legacyRaw);
+ const saved=raw===null?null:JSON.parse(raw);
+ if(raw!==null&&(saved?.schema!==schema||!(saved.legacyDigest===null||/^[a-f0-9]{64}$/.test(saved.legacyDigest))))
+  throw Error('新形式の保存データを確認できません');
+ const horses=saved?checkBackup(saved):legacyRaw===null?[]:checkBackup(JSON.parse(legacyRaw));
+ const receipts=Array.isArray(saved?.importReceipts)?saved.importReceipts.filter(value=>typeof value==='string'):[];
+ return {raw,legacyRaw,legacyDigest,horses,receipts,conflict:saved!==null&&saved.legacyDigest!==legacyDigest};
+}
+function assertHorseStorage(storage,snapshot,acceptLegacyChange=false){
+ if(!snapshot)throw Error('保存データを読み込めないため上書き禁止');
+ if(storage.getItem(storageKeys.horses)!==snapshot.raw||storage.getItem(storageKeys.legacyHorses)!==snapshot.legacyRaw)
+  throw Error('別の画面で保存データが更新されました。最新のデータを読み直してください。');
+ if(snapshot.conflict&&!acceptLegacyChange)throw Error('「バックアップ・復元」で旧版の変更を確認してください。');
+}
+function writeHorseStorage(storage,snapshot,horses,{acceptLegacyChange=false,receipts=[]}={}){
+ checkBackup({schema,horses});
+ assertHorseStorage(storage,snapshot,acceptLegacyChange);
+ const allReceipts=[...new Set([...snapshot.receipts,...receipts])].slice(-10000);
+ const data={schema,horses,legacyDigest:snapshot.legacyDigest};
+ // The receipt is committed with the horses, so an interrupted import can recover its registration state.
+ if(allReceipts.length)data.importReceipts=allReceipts;
+ const raw=JSON.stringify(data);
+ storage.setItem(storageKeys.horses,raw);
+ return {...snapshot,raw,horses,receipts:allReceipts,conflict:false};
+}
+const api={schema,sourceLimit,sourceSexes,sexForState,offspringGeneration,breedingGraph,familyFrom,grades,apt,states,strength,counts,fields,blank,fromOCR,ocrRunningStyle,ocrIdentityDifferences,ocrChanges,ocrDestinations,ocrGroups,combineOcrSources,chooseOcrValues,totals,save,checkBackup,storageKeys,legacyRecords,legacySelection,copyLegacyRecords,snapshotDigest,readHorseStorage,assertHorseStorage,writeHorseStorage};if(typeof module!=='undefined')module.exports=api;else root.SH4=api;
 })(globalThis);

@@ -27,11 +27,11 @@ button[hidden]{display:none}
 .merge-source-actions{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px}
 .entry-jump{padding:10px 0;border:0;background:none;color:var(--accent);text-decoration:underline}
 .merge-values{white-space:pre-line}
-</style><link rel="stylesheet" href="navigation.css?v=3"></head><body><main><p class="muted">画像から所有馬の登録候補を抽出し、確認した候補を管理画面へ渡します。</p><section><h2>01　スクリーンショット</h2><input id="files" type="file" accept="image/*" multiple><label class="pick" for="files">＋ 画像を選択（複数可）</label><div id="queue" class="empty">画像を選んでください</div><p><small>画面種類は自動判定。必要なら画像ごとに指定できます。標準モードは大きなOCR用画像のサイズを抑え、短時間の打ち切りや同一領域の自動再試行を行いません。読み取りが不十分な場合は精密モードを選べます。画像は元のサイズ推奨。</small></p><label class="field">認識エンジン<select id="engine"><option value="medium" selected>PP-OCRv6 medium（RapidAIモデル・端末内）</option><option value="tesseract">Tesseract（補助用）</option></select></label><p class="muted"><small>認識はブラウザ内で行います。初回はモデルと実行ライブラリを取得します（圧縮前で約176MB）。画像は外部OCRサービスに送信しません。</small></p><label class="field">認識モード<select id="mode"><option value="fast">標準（大きい領域の文字検出を高速化）</option><option value="precision">精密（従来画質・不足項目補完）</option></select></label><label><input id="reuse" type="checkbox"> 同じ画像の認識結果を再利用（このページ内のみ）</label><div class="actions"><button class="primary" id="retry" disabled hidden>未処理・失敗分だけ再試行</button><button class="primary" id="start" disabled>認識を開始</button><button id="stop" disabled>中止</button><button id="clear">クリア</button></div><progress id="progress" max="100" value="0"></progress><p id="status" role="status" aria-live="polite">待機中</p><dl id="run-timing" class="run-timing" aria-label="今回の処理時間" hidden>
+</style><link rel="stylesheet" href="navigation.css?v=3"><link rel="stylesheet" href="import-review.css?v=1"></head><body><main><p class="muted">スクリーンショットを読み取り、この画面で確認・登録できます。</p><section><h2>01　スクリーンショット</h2><input id="files" type="file" accept="image/*" multiple><label class="pick" for="files">＋ 画像を選択（複数可）</label><div id="queue" class="empty">画像を選んでください</div><p><small>画面種類は自動判定。必要なら画像ごとに指定できます。標準モードは大きなOCR用画像のサイズを抑え、短時間の打ち切りや同一領域の自動再試行を行いません。読み取りが不十分な場合は精密モードを選べます。画像は元のサイズ推奨。</small></p><label class="field">認識エンジン<select id="engine"><option value="medium" selected>PP-OCRv6 medium（RapidAIモデル・端末内）</option><option value="tesseract">Tesseract（補助用）</option></select></label><p class="muted"><small>認識はブラウザ内で行います。初回はモデルと実行ライブラリを取得します（圧縮前で約176MB）。画像は外部OCRサービスに送信しません。</small></p><label class="field">認識モード<select id="mode"><option value="fast">標準（大きい領域の文字検出を高速化）</option><option value="precision">精密（従来画質・不足項目補完）</option></select></label><label><input id="reuse" type="checkbox"> 同じ画像の認識結果を再利用（このページ内のみ）</label><div class="actions"><button class="primary" id="retry" disabled hidden>未処理・失敗分だけ再試行</button><button class="primary" id="start" disabled>認識を開始</button><button id="stop" disabled>中止</button><button id="clear">クリア</button></div><progress id="progress" max="100" value="0"></progress><p id="status" role="status" aria-live="polite">待機中</p><dl id="run-timing" class="run-timing" aria-label="今回の処理時間" hidden>
  <div><dt>全体</dt><dd id="run-elapsed"></dd></div>
  <div><dt>初期化</dt><dd id="run-initialization"></dd></div>
  <div><dt>画像処理など</dt><dd id="run-processing"></dd></div>
-</dl></section><section><h2>02　認識結果</h2><p class="muted">出典画像と認識結果を照らし合わせてください。空欄は未認識です。画像ごとに認識結果を修正できます。</p><div id="merged"></div><div id="results"><div class="empty">結果はここに表示されます</div></div><div class="actions"><button class="primary" id="transfer" disabled>確認候補を管理画面へ</button><button id="export" disabled>検証結果をJSON保存</button><button id="copy" disabled>結果をコピー</button></div></section><div class="page-parent"><a id="import-parent" href="index.html#top">トップページへ</a></div><footer>SH4 MANAGER ｜ 非公式の育成管理アプリ</footer></main>
+</dl></section><section><h2>02　認識結果</h2><p class="muted">認識結果を確認し、登録してください。空欄は未登録のまま扱います。</p><div id="merged"></div><div id="results"><div class="empty">結果はここに表示されます</div></div><div class="actions"><button class="primary import-register" id="register-all" disabled>全頭登録</button><button id="export" disabled>検証結果をJSON保存</button><button id="copy" disabled>結果をコピー</button></div></section><div class="page-parent"><a id="import-parent" href="index.html#top">トップページへ</a></div><footer>SH4 MANAGER ｜ 非公式の育成管理アプリ</footer></main>
 <dialog id="original-viewer" class="original-viewer" aria-labelledby="original-title" aria-describedby="original-filename">
  <h2 id="original-title">元画像</h2>
  <p id="original-filename" class="muted original-filename"></p>
@@ -45,25 +45,27 @@ button[hidden]{display:none}
  </div>
 </dialog>
 
-<script src="release.js?v=9"></script><script src="navigation.js?v=3"></script><script src="model.js?v=10"></script><script src="titles.js?v=1"></script><script src="running-style.js?v=5"></script><script src="layout.js?v=18"></script><script src="speed.js?v=11"></script><script src="paddle-adapter.js?v=20"></script><script>
+<script src="release.js?v=9"></script><script src="navigation.js?v=3"></script><script src="model.js?v=11"></script><script src="import-registration.js?v=1"></script><script src="titles.js?v=1"></script><script src="running-style.js?v=5"></script><script src="layout.js?v=18"></script><script src="speed.js?v=11"></script><script src="paddle-adapter.js?v=20"></script><script>
 'use strict';
 if(!SH4Release.allowed){document.body.textContent='この版は配信用のURLで開いてください。';throw Error('Unexpected SH4 deployment path');}
 const $=id=>document.getElementById(id), types={auto:'自動判定',list:'自己所有馬一覧',detail:'現役馬・戦績',titles:'現役馬・タイトル',apt:'現役馬・適性',hallApt:'殿堂馬・適性',hallStats:'殿堂馬・現役戦績',crown:'戴冠情報（部分画像）',other:'その他'};
-let queue=[], results=[], busy=false, cancelled=false, phase='', loadTimer=null, runStats=null, ocrCalls=0, pixelCache=new WeakMap(), imageProfile=null;
+const registration=SH4ImportRegistration, restored=registration.readDraft(sessionStorage), importForms=restored.forms;
+let horseStorage=null, registrationError='', registering=false, draftAtRisk=false;
+let queue=[], results=restored.results, busy=false, cancelled=false, phase='', loadTimer=null, runStats=null, ocrCalls=0, pixelCache=new WeakMap(), imageProfile=null;
 let engine="medium", activeEngine=null; let mode="fast", desiredWhitelist="", lastProgress=0, controller=null;
 let headerCache, modelPreparation;
 const sessionCache=new SH4Speed.Cache(32,24*1024*1024);
 const precisionReviews=new WeakMap();
 let leavingImport=false;
-function hasImportWork(){return busy||queue.length>0||results.length>0;}
+function hasImportWork(){return busy||registering||queue.length>0||results.some(r=>r.entries.some((_,index)=>!registeredSource(sourceKey(r,index))));}
 function leaveImport(event){
  if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
- if(busy){
+ if(busy||registering){
   event.preventDefault();
-  alert('認識中です。完了するか、中止してから移動してください。');
+  alert('認識または登録の処理中です。完了してから移動してください。');
   return;
  }
- if(hasImportWork()&&!confirm('選択中の画像や、管理画面に渡していない認識結果があります。破棄して移動しますか？')){
+ if(hasImportWork()&&!confirm(draftAtRisk?'認識結果を一時保存できません。画面を離れますか？':'この画面を離れますか？認識結果と修正は同じタブで再開できます。')){
   event.preventDefault();
   return;
  }
@@ -83,6 +85,7 @@ window.addEventListener('beforeunload',event=>{
  event.returnValue='';
 });
 window.addEventListener('pageshow',()=>{leavingImport=false;});
+window.addEventListener('pagehide',saveImportDraft);
 
 function el(tag,txt,cls){const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e;}
 function previewImage(url,alt){
@@ -105,14 +108,17 @@ function releaseUnusedImages(previous){
  const urls=new Set(previous.map(item=>item.url));
  for(const url of urls)if(url&&!used.has(url))URL.revokeObjectURL(url);
 }
-function ui(){ $('mode').disabled=busy;$('engine').disabled=busy;$('reuse').disabled=busy;$('stop').disabled=!busy;$('clear').disabled=busy;$('files').disabled=busy;$('export').disabled=busy||!results.length;$('copy').disabled=busy||!results.length;$('transfer').disabled=busy||!results.some(r=>r.entries.length);
+function ui(){ const locked=busy||registering; $('mode').disabled=busy;$('engine').disabled=busy;$('reuse').disabled=busy;$('stop').disabled=!busy;$('clear').disabled=busy;$('files').disabled=busy;$('export').disabled=busy||!results.length;$('copy').disabled=locked||!results.length;
  const start=$('start'),retry=$('retry'),hasResults=results.length>0;
  start.textContent=hasResults?'全画像を再認識':'認識を開始';
- start.disabled=busy||!queue.length;
+ start.disabled=locked||!queue.some(item=>!results.some(result=>result.url===item.url&&lockedResult(result)));
  start.classList.toggle('primary',!hasResults);
  retry.hidden=!hasResults||!retryItems().length;
- retry.disabled=busy||retry.hidden;
- document.querySelectorAll('#queue select,#queue button,#merged button,#results input,#results textarea,#results select,#results button').forEach(e=>e.disabled=busy);
+ retry.disabled=locked||retry.hidden;
+ document.querySelectorAll('#queue select,#queue button,#results input,#results textarea,#results select,#results button').forEach(e=>e.disabled=locked||!!e.closest('.source-registered'));
+ $('files').disabled=locked;
+ $('clear').disabled=locked;
+ updateRegistrationProgress();
  const selected=new Set(queue.map(item=>item.url));
  document.querySelectorAll('[data-precision-url]').forEach(button=>button.hidden=!selected.has(button.dataset.precisionUrl));
 }
@@ -125,8 +131,8 @@ $('files').onchange=e=>{
  renderQueue();
 };
 $('clear').onclick=()=>{
- if(results.some(hasEditedResult)&&!confirm('選んだ画像、取り込み候補、手入力した修正や補完した値を消しますか？'))return;
- const previous=[...queue,...results];queue=[];results=[];runStats=null;releaseUnusedImages(previous);renderQueue();renderResults();renderRunTiming();$('progress').value=0;$('status').textContent='待機中';
+ if(results.some(result=>result.entries.length)&&!confirm('選んだ画像とこの画面の認識結果を消しますか？保存済みの馬データは保持します。'))return;
+ const previous=[...queue,...results];queue=[];results=[];importForms.clear();saveImportDraft();runStats=null;releaseUnusedImages(previous);renderQueue();renderResults();renderRunTiming();$('progress').value=0;$('status').textContent='待機中';
 };
 $('stop').onclick=()=>{cancelled=true;controller?.abort();$('status').textContent='中止しています';};
 function check(){if(cancelled)throw Error('中止しました');}
@@ -325,7 +331,7 @@ function counts(s){let t=normalize(s).replace(/[OoＯ]/g,'0'),v=t.match(/\d+/g)|
 function rateFrom(a,k){if(a.length!==4||a.some(x=>x===''))return '';let nums=a.map(Number),n=nums.reduce((p,q)=>p+q,0);return (n?Math.floor(10000*nums.slice(0,k).reduce((p,q)=>p+q,0)/n)/100:0).toFixed(2);}
 function checkStats(e){let rows=e.詳細戦績||[],notes=[];if(rows.length!==8)return ['詳細戦績の全8行を確認してください。'];let complete=rows.every(r=>statKeys.slice(0,4).every(k=>/^\d+$/.test(String(r[k]))));if(!complete)notes.push('詳細戦績に未認識の数値があります。');let total=0,wins=0,seconds=0;for(const r of rows){if(!statKeys.slice(0,4).every(k=>/^\d+$/.test(String(r[k]))))continue;let v=statKeys.slice(0,4).map(k=>Number(r[k])),n=v.reduce((a,b)=>a+b,0);total+=n;wins+=v[0];seconds+=v[1];for(const [k,a] of [['勝率',v[0]],['連対率',v[0]+v[1]]]){let calc=n?Math.floor(10000*a/n)/100:0;if(r[k]===''||r[k]==null)notes.push(`${r.グレード} ${k}未認識（計算値 ${calc.toFixed(2)}%）`);else if(Math.abs(Number(String(r[k]).replace('%',''))-calc)>.011)notes.push(`${r.グレード} ${k}の不一致（計算値 ${calc.toFixed(2)}%）`);}}
 if(complete){for(const [k,n] of [['出走回数',total],['勝利数',wins]])if(e[k]===''||Number(e[k])!==n)notes.push(`${k}と詳細戦績の不一致または未認識（合計 ${n}）`);for(const [k,n] of [['勝率',total?Math.floor(10000*wins/total)/100:0],['連対率',total?Math.floor(10000*(wins+seconds)/total)/100:0]])if(e[k]===''||Math.abs(Number(String(e[k]).replace('%',''))-n)>.011)notes.push(`総合${k}の不一致または未認識（計算値 ${n.toFixed(2)}%）`);}return notes;}
-function statsEditor(e){let d=el('div'),h=el('h3','詳細戦績'),wrap=el('div',undefined,'scroll'),table=el('table',undefined,'stats'),tr=el('tr');for(const k of ['グレード',...statKeys])tr.append(el('th',k));table.append(tr);let msg=el('div');function refresh(){msg.replaceChildren();for(const n of checkStats(e))msg.append(el('p',n,'warn'));if(!msg.childNodes.length)msg.append(el('p','戦績の数値整合性：一致','ok'));}for(const r of e.詳細戦績){let row=el('tr');row.append(el('th',r.グレード));for(const k of statKeys){let td=el('td'),i=el('input');i.type='text';i.inputMode=k.includes('率')?'decimal':'numeric';i.value=r[k]??'';i.setAttribute('aria-label',r.グレード+' '+k);i.oninput=()=>{r[k]=i.value;refresh();renderMerged();};td.append(i);row.append(td);}table.append(row);}table.addEventListener('refreshstats',refresh);wrap.append(table);d.append(h,wrap,msg);refresh();return d;}
+function statsEditor(e){let d=el('div'),h=el('h3','詳細戦績'),wrap=el('div',undefined,'scroll'),table=el('table',undefined,'stats'),tr=el('tr');for(const k of ['グレード',...statKeys])tr.append(el('th',k));table.append(tr);let msg=el('div');function refresh(){msg.replaceChildren();for(const n of checkStats(e))msg.append(el('p',n,'warn'));if(!msg.childNodes.length)msg.append(el('p','戦績の数値整合性：一致','ok'));}for(const r of e.詳細戦績){let row=el('tr');row.append(el('th',r.グレード));for(const k of statKeys){let td=el('td'),i=el('input');i.type='text';i.inputMode=k.includes('率')?'decimal':'numeric';i.value=r[k]??'';i.setAttribute('aria-label',r.グレード+' '+k);i.oninput=()=>{r[k]=i.value;saveImportDraft();refresh();renderMerged();};td.append(i);row.append(td);}table.append(row);}table.addEventListener('refreshstats',refresh);wrap.append(table);d.append(h,wrap,msg);refresh();return d;}
 const aptLeft=['芝','ダート','道悪','坂','体質','勝負根性','気性'],aptRight=['スタート','右回り','左回り','小回り','遠征','瞬発力','ベスト馬体重'];
 function distanceRange(s){let t=compact(s).replace(/M/g,'m').replace(/未满/g,'未満');let m=t.match(/^(\d{3,4}m(?:未満)?)[~～〜ー\-−・･.‐–—]?(\d{3,4}m(?:超)?)$/);if(!m)return '';let a=Number(m[1].match(/\d+/)[0]),b=Number(m[2].match(/\d+/)[0]);return a>=500&&b<=5000&&a<=b?m[1]+'～'+m[2]:'';}
 function cleanJapanese(s){return normalize(s).split('\n').map(compact).filter(Boolean).join('\n');}
@@ -364,53 +370,218 @@ const traitDict=['勇躍天翔','外枠巧者','京都巧者','アイアンホ�
 function traitCandidate(s){let t=compact(s);if(!t)return '';if(traitDict.includes(t))return t;let a=traitDict.map(n=>({n,d:distance(t,n)})).sort((a,b)=>a.d-b.d);if(t.length>=4&&a[0].d===1&&a[1].d>1)return a[0].n+' [候補・要確認]';return t;}
 function winLines(lines){let arr=lines.map(x=>({raw:x,bullet:/^[・･•·∙・\-]/.test(x),value:winName(x.replace(/^[・･•·∙・\-\s]+/,''))})).filter(x=>x.value);let last=-1;arr.forEach((x,i)=>{if(x.bullet||!x.value.includes('要確認')||x.value.includes('候補・要確認'))last=i;});return {values:arr.slice(0,last+1).map(x=>x.value),excluded:arr.slice(last+1).map(x=>x.raw)};}
 
-function entryWarnings(r,e){let out=[];for(const [k,v] of Object.entries(e)){if(k==='詳細戦績')continue;if(v===''&&!(k==='獲得タイトル'&&e.獲得タイトル件数==='0')&&!['戴冠情報','特性','主な勝鞍'].includes(k)&&!(r.type.startsWith('hall')&&k==='馬体重')&&!(k==='状態'&&['detail','titles','apt'].includes(r.type)))out.push(k+'：未認識');else if(typeof v==='string'&&v.includes('要確認'))out.push(k+'：候補を確認');}if(e.詳細戦績)out.push(...checkStats(e));if(['titles','hallStats'].includes(r.type)&&!e.戴冠情報&&!r.diagnostics?.titleTail?.skipped)out.push('戴冠情報：未掲載または未認識');if(['apt','hallApt'].includes(r.type))out.push('特性：'+(e.特性?'原画像と照合してください':'未掲載または未認識'));return out;}
+function traitHeadingVisible(pixel,top,bottom){
+ let textRows=0;
+ for(let row=top;row<bottom;row+=2){
+  let bright=0;
+  for(let col=24;col<122;col+=2){
+   const [red,green,blue]=pixel(col,row);
+   if(Math.min(red,green,blue)>155)bright++;
+  }
+  if(bright>=3&&bright<28)textRows++;
+ }
+ return textRows>=4;
+}
+function traitObservation(raw,region,pixel,headingVisible=false){
+ const lines=normalizeTraits(raw).split('\n').filter(Boolean);
+ const noTraits=/^(?:特性(?:は)?(?:なし|無し)|なし|無し|[-―—]+)$/;
+ const traits=lines.filter(line=>!noTraits.test(line)).map(traitCandidate);
+ if(traits.some(line=>line.includes('要確認')||/[�…?？]$/.test(line)||
+  (line.length>=3&&traitDict.some(known=>known!==line&&known.startsWith(line)))||
+  (/^産駒適性/.test(line)&&!/^産駒適性：.+(?:以上|以下)$/.test(line))||
+  (/^ラインニックス/.test(line)&&!/^ラインニックス[+＋]\d+点$/.test(line))))
+  return {value:traits.join('\n'),status:'unread',reason:'truncated-or-uncertain'};
+ if(traits.length)return {value:traits.join('\n'),status:'read'};
+ if(lines.length&&lines.every(line=>noTraits.test(line)))return {value:'',status:'none',reason:'explicit'};
+ if(!region)return {value:'',status:'not-shown'};
+ const [x,y,width,height]=region;
+ let marks=0;
+ for(let row=y;row<y+height;row+=3){
+  for(let col=x;col<x+width;col+=3){
+   const [red,green,blue]=pixel(col,row);
+   if((red>143&&green>143&&blue>143)||(red>95&&red>blue+30&&green>blue+12)||(blue>85&&blue>red+27&&blue>green+10))
+    marks++;
+  }
+ }
+ if(marks>=12)return {value:'',status:'unread',reason:'visible-content'};
+ return headingVisible&&height>=85?{value:'',status:'none',reason:'empty-section'}:{value:'',status:'not-shown'};
+}
+function entryWarnings(r,e){
+ const warnings=[];
+ for(const [key,value] of Object.entries(e)){
+  if(key==='詳細戦績')continue;
+  if(value===''&&!(key==='獲得タイトル'&&e.獲得タイトル件数==='0')&&
+   !['戴冠情報','特性','主な勝鞍'].includes(key)&&!(r.type.startsWith('hall')&&key==='馬体重')&&
+   !(key==='状態'&&['detail','titles','apt'].includes(r.type)))warnings.push(key+'：未認識');
+  else if(typeof value==='string'&&value.includes('要確認'))warnings.push(key+'：候補を確認');
+ }
+ if(e.詳細戦績)warnings.push(...checkStats(e));
+ if(['titles','hallStats'].includes(r.type)&&!e.戴冠情報&&!r.diagnostics?.titleTail?.skipped)
+  warnings.push('戴冠情報：未掲載または未認識');
+ if(r.diagnostics?.traitObservation?.status==='unread'&&!e.特性?.includes('要確認')&&
+  !(e.特性&&r.manualFields?.[r.entries.indexOf(e)]?.includes('特性')))
+  warnings.push('特性：認識できなかった部分を確認してください');
+ return warnings;
+}
+function sourceKey(result,index){
+ result.id??=crypto.randomUUID();
+ return result.id+'/'+index;
+}
+function registrationKey(sources){return sources.map(item=>item.key).sort().join(' ');}
+function formFor(key){
+ if(!importForms.has(key))importForms.set(key,{choices:{},acknowledged:{},receipt:crypto.randomUUID()});
+ return importForms.get(key);
+}
+function isRegistered(state){
+ return Boolean(state?.done||state?.receipt&&horseStorage?.receipts.includes(state.receipt));
+}
+function registeredSource(key){
+ for(const [members,state] of importForms){
+  if(isRegistered(state)&&members.split(' ').includes(key))return members;
+ }
+ return '';
+}
+function lockedResult(result){return result.entries.some((_,index)=>registeredSource(sourceKey(result,index)));}
+function saveImportDraft(){
+ try{
+  for(const result of results)sourceKey(result,0);
+  registration.writeDraft(sessionStorage,results,importForms);
+  draftAtRisk=false;
+  return true;
+ }catch{
+  draftAtRisk=true;
+  $('status').textContent='認識結果をこのタブに一時保存できません。画面を離れる前に登録またはJSON保存してください。';
+  return false;
+ }
+}
+async function refreshHorseStorage(resetSelection=false){
+ registrationError='';
+ try{
+  horseStorage=await SH4.readHorseStorage(localStorage);
+  if(horseStorage.raw===null&&horseStorage.legacyRaw===null&&SH4.legacyRecords(localStorage).length)
+   throw Error('所有馬一覧で旧版データを引き継いでから登録してください。');
+  if(horseStorage.conflict)throw Error('設定の「バックアップ・復元」で旧版の変更を確認してください。');
+  for(const [key,state] of importForms){
+   if(isRegistered(state))state.done=true;
+   else if(resetSelection){delete state.verified;delete state.target;}
+  }
+  if(importForms.size)saveImportDraft();
+ }catch(error){
+  registrationError=error.message;
+  horseStorage=null;
+ }
+ renderMerged();
+}
 function sourceLabel(result,imageIndex,entryIndex){
  return `画像 ${imageIndex+1} ${result.file}`+(result.type==='list'?` / 一覧 ${entryIndex+1}`:'');
 }
+function warningFields(warning){
+ const note=warning.replace(/^一覧\d+\s+/,'');
+ if(note.startsWith('詳細戦績から補完'))return SH4.fields.filter(field=>note.split('：').slice(1).join('：').includes(field));
+ if(/^(?:詳細戦績|(?:SWBC|WBC|海外GⅠ|国内GⅠ|GⅡ|GⅢ|L\/OP|条件戦)\s)/.test(note))return ['詳細戦績'];
+ if(note.startsWith('タイトル0件'))return ['獲得タイトル'];
+ const field=SH4.fields.find(key=>note.startsWith(key)||note.startsWith('総合'+key));
+ return [field??'認識結果'];
+}
+function reviewMessage(field){
+ if(field==='馬名')return '正しい馬名を入力してください。';
+ if(field==='脚質')return '正しい脚質を選択してください。';
+ if(field==='特性')return '認識できなかった部分を確認してください。';
+ return '認識結果を確認してください。';
+}
 function groupedCandidates(){
- const entries=results.flatMap((r,imageIndex)=>(r.entries||[]).flatMap((info,i)=>{
-  const name=compact(info.馬名);
-  if(!validName(name))return [];
+ const entries=results.flatMap((r,imageIndex)=>r.entries.map((info,entryIndex)=>{
+  const key=sourceKey(r,entryIndex),name=compact(info.馬名),valid=validName(name);
   const stage=['hallStats','hallApt'].includes(r.type)?'殿堂馬':['list','detail','apt','titles'].includes(r.type)?'所有馬':'';
-  const source=sourceLabel(r,imageIndex,i);
-  const warnings=(r.notes||[]).filter(n=>(n.includes('要確認')||n.includes('候補を確認'))&&
-   (r.type!=='list'||!/^一覧\d+ /.test(n)||n.startsWith(`一覧${i+1} `)));
-  return [{name,source,info,imageIndex,entryIndex:i,stage,file:r.file,warnings:[...entryWarnings(r,info),...warnings]}];
+  const notes=(r.notes||[]).filter(note=>(note.includes('要確認')||note.includes('候補を確認'))&&
+   (r.type!=='list'||!/^一覧\d+ /.test(note)||note.startsWith(`一覧${entryIndex+1} `)));
+  return {key,name:valid?name:key,valid,source:sourceLabel(r,imageIndex,entryIndex),info,imageIndex,entryIndex,stage,file:r.file,
+   traitState:r.manualFields?.[entryIndex]?.includes('特性')?undefined:r.diagnostics?.traitObservation?.status,warnings:[...entryWarnings(r,info),...notes],
+   manual:r.manualFields?.[entryIndex]??[]};
  }));
- const groups=SH4.ocrGroups(entries);
+ const finished=new Map(), pending=[];
+ for(const entry of entries){
+  const members=registeredSource(entry.key);
+  if(!members)pending.push(entry);
+  else {
+   if(!finished.has(members))finished.set(members,[]);
+   finished.get(members).push(entry);
+  }
+ }
+ const groups=[...SH4.ocrGroups(pending),...finished.values()].sort((a,b)=>
+  a[0].imageIndex-b[0].imageIndex||a[0].entryIndex-b[0].entryIndex);
  const nameCounts=new Map();
  for(const [first] of groups)nameCounts.set(first.name,(nameCounts.get(first.name)??0)+1);
  return groups.map(group=>{
+  const key=registrationKey(group),state=importForms.get(key)??{};
   const {info,conflicts}=SH4.combineOcrSources(group);
   const stage=group.find(entry=>entry.stage)?.stage;
-  const warnings=new Set(group.flatMap(entry=>entry.warnings.flatMap(warning=>{
-   const missing=warning.match(/^([^：]+)：未認識$/);
-   if(missing&&typeof info[missing[1]]==='string'&&info[missing[1]]&&!info[missing[1]].includes('要確認'))return [];
-   return [entry.source+'：'+warning];
-  })));
-  if(nameCounts.get(group[0].name)>1)warnings.add('同名の別候補があります。元画像と登録先を確認してください。');
-  if(conflicts.length)warnings.add(`画像によって値が異なります。登録先の画面で反映する値を選べます（${conflicts.map(c=>c.項目).join('・')}）。`);
+  const sameCandidate=nameCounts.get(group[0].name)>1;
+  const rawWarnings=new Set(), review=new Map();
+  function warn(field,entry,message,detail){
+   if(!review.has(field))review.set(field,{field,entry,message,details:[]});
+   review.get(field).details.push([entry.key,detail]);
+  }
+  for(const entry of group){
+   for(const detail of entry.warnings){
+    const missing=detail.match(/^([^：]+)：未認識$/);
+    if(missing&&typeof info[missing[1]]==='string'&&info[missing[1]]&&!info[missing[1]].includes('要確認'))continue;
+    rawWarnings.add(entry.source+'：'+detail);
+    for(const field of warningFields(detail)){
+     const edited=entry.manual.includes(field)&&entry.info[field]&&!entry.info[field].includes('要確認');
+     if(!edited)warn(field,entry,reviewMessage(field),detail);
+    }
+   }
+   if(!entry.valid)warn('馬名',entry,reviewMessage('馬名'),'未認識');
+  }
+  if(sameCandidate){
+   rawWarnings.add('同名の別候補があります。元画像と登録先を確認してください。');
+   warn('登録先',group[0],'同名の候補があります。登録先を確認してください。','同名の別候補');
+  }
+  for(const {項目,候補} of conflicts){
+   rawWarnings.add(`${項目}：画像によって値が異なります。反映する値を確認してください。`);
+   if(!Object.hasOwn(state.choices??{},項目))
+    warn(項目,group[0],'画像ごとに認識結果が異なります。反映する値を選択してください。',JSON.stringify(候補.map(option=>option.値)));
+  }
   const candidate={
-   馬名:group[0].name,情報:info,画像:[...new Map(group.map(entry=>[entry.imageIndex,entry.file])).values()],
-   要確認:[...warnings],...(stage?{画面区分:stage}:{}),...(conflicts.length?{矛盾:conflicts}:{}),
+   馬名:group[0].valid?group[0].name:'',情報:info,画像:[...new Map(group.map(entry=>[entry.imageIndex,entry.file])).values()],
+   要確認:[...rawWarnings],...(stage?{画面区分:stage}:{}),...(conflicts.length?{矛盾:conflicts}:{}),
   };
-  return {candidate,sources:group};
+  const selected=registration.editState(candidate,state);
+  const destination=registration.destination(selected,state,horseStorage?.horses??[],sameCandidate);
+  if(horseStorage&&!destination.target)warn('登録先',group[0],'新しい馬か、更新する馬かを選択してください。','登録先未選択');
+  if(destination.verification&&state.verified!==destination.verification)
+   warn('登録先',group[0],'元画像を照合し、登録先を確認してください。','登録先未確認');
+  if(destination.target===registration.newHorse&&!selected.情報.状態)
+   warn('状態',group[0],'登録する状態を選択してください。','状態未選択');
+  const checks=[...review.values()].map(item=>({...item,signature:JSON.stringify(item.details)})).filter(item=>{
+   if(item.field==='登録先')return !destination.target||destination.verification!==state.verified;
+   return item.field==='馬名'&&!group[0].valid||state.acknowledged?.[item.field]!==item.signature;
+  });
+  return {key,state,candidate,sources:group,checks,sameCandidate};
  });
 }
 function mergeCandidates(){return groupedCandidates().map(({candidate})=>candidate);}
 function resultEntryId(imageIndex,entryIndex){return `ocr-entry-${imageIndex+1}-${entryIndex+1}`;}
-function entryJump(imageIndex,entryIndex,missingName=false){
- const button=el('button',missingName?'馬名を入力':'候補の入力欄へ','entry-jump');
- button.type='button';
- button.disabled=busy;
- button.onclick=()=>{
-  const entry=$(resultEntryId(imageIndex,entryIndex));
-  if(!entry)return;
-  const field=missingName?entry.querySelector('[data-horse-name]'):null;
-  (field||entry.querySelector('h3')).focus();
- };
- return button;
+function importButton(label,action,classes){
+ const control=el('button',label,classes);
+ control.type='button';
+ control.onclick=action;
+ return control;
+}
+function highlightField(control){
+ if(!control)return;
+ for(let node=control.parentElement;node;node=node.parentElement){
+  if(node.tagName==='DETAILS')node.open=true;
+  if(node.hasAttribute('data-review-body'))node.hidden=false;
+ }
+ for(const previous of document.querySelectorAll('.review-highlight'))previous.classList.remove('review-highlight');
+ control.classList.add('review-highlight');
+ control.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+ setTimeout(()=>control.classList.remove('review-highlight'),2400);
+}
+function entryJump(imageIndex,entryIndex){
+ return importButton('候補の入力欄へ',()=>highlightField($(resultEntryId(imageIndex,entryIndex))),'entry-jump');
 }
 function mergedSource({imageIndex,entryIndex,source}){
  const row=el('li'),result=results[imageIndex];
@@ -422,7 +593,7 @@ function mergedSource({imageIndex,entryIndex,source}){
  return row;
 }
 function mergedConflict({項目,候補}){
- const detail=el('details'),options=el('ul');
+ const detail=el('details'),options=el('ol');
  for(const {値,出典} of 候補){
   const row=el('li',出典.join(' ・ '));
   if(項目==='戦績'){
@@ -436,57 +607,256 @@ function mergedConflict({項目,候補}){
  detail.append(el('summary',`画像ごとの${項目}`),options);
  return detail;
 }
+function reviewDisclosure(key,title,content,open=false){
+ const details=el('details',undefined,'review-disclosure');
+ details.dataset.reviewSection=key;
+ details.open=open;
+ details.append(el('summary',title),content);
+ return details;
+}
+function reviewField(label,options,value,change){
+ const field=el('label',label,'field'), select=el('select');
+ select.setAttribute('aria-label',label);
+ for(const [id,name] of options){
+  const option=el('option',name);
+  option.value=id;
+  select.append(option);
+ }
+ select.value=value??'';
+ select.onchange=()=>change(select.value);
+ field.append(select);
+ return field;
+}
+function updateImportForm(key,change){
+ change(formFor(key));
+ saveImportDraft();
+ renderMerged();
+}
+function destinationPanel({key,state,candidate,sameCandidate},selected){
+ const body=el('div',undefined,'review-destination');
+ const horses=horseStorage?.horses??[];
+ const {matches,others,target,previous,verification,differences}=registration.destination(selected,state,horses,sameCandidate);
+ const toOption=horse=>[registration.existingHorse(horse.id),
+  [horse.馬名,horse.状態,horse.性別,horse.世代数&&horse.世代数+'代',horse.毛色,horse.馬体重&&horse.馬体重+'kg',
+   horses.filter(item=>item.馬名===horse.馬名).length>1?`登録ID ${horse.id.slice(-6)}`:''].filter(Boolean).join(' ・ ')];
+ const options=[['','登録先を選択'],[registration.newHorse,'新しい馬として登録'],...[...matches,...others].map(toOption)];
+ body.append(reviewField('登録先',options,target,value=>updateImportForm(key,form=>{
+  form.target=value;delete form.verified;delete form.error;
+ })));
+ if(!selected.情報.状態||state.status){
+  body.append(reviewField('状態',[['',previous?'既存の状態を保持':'状態を選択'],...SH4.states.map(value=>[value,value])],
+   state.status,value=>updateImportForm(key,form=>{form.status=value;delete form.verified;delete form.error;})));
+ }
+ if(verification){
+  const warning=previous?(differences.length?`登録先と候補で${differences.join('・')}が異なります。`:'同名の馬が複数あります。'):
+   '同名の馬がいます。別の馬として登録する場合は確認してください。';
+  const label=el('label',previous?'元画像を確認し、この馬を更新します':'元画像を確認し、別の馬として登録します','review-check');
+  const checkbox=el('input');
+  checkbox.type='checkbox';
+  checkbox.checked=state.verified===verification;
+  checkbox.onchange=()=>updateImportForm(key,form=>{
+   form.verified=checkbox.checked?verification:null;
+   delete form.error;
+  });
+  label.prepend(checkbox);
+  body.append(el('p',warning,'warn'),label);
+ }
+ if(previous){
+  const names=previous.配合元.map(id=>horses.find(horse=>horse.id===id)?.馬名).filter(Boolean);
+  if(names.length)body.append(el('p','登録済みの配合元　'+names.join(' ／ '),'muted'));
+  const changes=SH4.ocrChanges(selected,previous);
+  const diff=el('dl',undefined,'review-diff');
+  for(const {field,before,after} of changes)diff.append(el('dt',field),el('dd',`${before||'未登録'} → ${after}`));
+  if(changes.length)body.append(el('h4','更新する項目'),diff);
+  else body.append(el('p','変更候補はありません。','muted'));
+ }
+ for(const {項目,候補} of candidate.矛盾??[]){
+  const choices=[['','選択してください'],['skip','反映しない'],
+   ...候補.map(({値},index)=>[String(index),`${index+1}. ${項目==='戦績'?
+    [値.出走回数&&値.出走回数+'戦',値.勝利数&&値.勝利数+'勝'].filter(Boolean).join('・')||'詳細戦績':値||'なし'}`])];
+  const current=state.choices?.[項目];
+  const field=reviewField(項目,choices,current===-1?'skip':current,value=>updateImportForm(key,form=>{
+   if(value==='')delete form.choices[項目];
+   else form.choices[項目]=value==='skip'?-1:Number(value);
+   delete form.error;
+  }));
+  field.dataset.conflictField=項目;
+  body.append(field);
+ }
+ return body;
+}
+function candidateBody(group,selected,sectionStates){
+ const {key,state,candidate,sources,checks}=group;
+ const body=el('div',undefined,'review-body');
+ body.setAttribute('data-review-body','');
+ const destination=destinationPanel(group,selected);
+ const registrationPanel=reviewDisclosure('destination','登録先・更新内容',destination,
+  Boolean(state.error)||(sectionStates.get('destination')??false));
+ if(!isRegistered(state)&&checks.length){
+  const entries=el('div',undefined,'review-items');
+  for(const item of checks){
+   const {field,entry,message,signature}=item;
+   const row=el('div',undefined,'review-item');
+   const jump=importButton('',()=>{
+    if(field==='登録先'||field==='状態'&&destination.querySelector('[aria-label="状態"]')){
+     registrationPanel.open=true;
+     highlightField(destination.querySelector(field==='状態'?'[aria-label="状態"]':'select'));
+     return;
+    }
+    const conflict=[...destination.querySelectorAll('[data-conflict-field]')].find(node=>node.dataset.conflictField===field);
+    if(conflict){
+     registrationPanel.open=true;
+     highlightField(conflict.querySelector('select'));
+     return;
+    }
+    const form=$(resultEntryId(entry.imageIndex,entry.entryIndex));
+    const input=[...form?.querySelectorAll('[data-ocr-field]')??[]].find(node=>node.dataset.ocrField===field);
+    highlightField(input??(field==='詳細戦績'?form?.querySelector('.stats input'):null)??form);
+   },'review-jump');
+   jump.append(el('strong',field),el('span',message));
+   row.append(jump);
+   if(field!=='登録先'&&(field!=='状態'||selected.情報.状態)&&(field!=='馬名'||candidate.馬名)&&
+      !candidate.矛盾?.some(conflict=>conflict.項目===field))
+    row.append(importButton('確認済みにする',()=>updateImportForm(key,form=>{
+     form.acknowledged[field]=signature;
+    }),'review-ack'));
+   entries.append(row);
+  }
+  body.append(reviewDisclosure('checks',`確認が必要な内容（${checks.length}件）`,entries,sectionStates.get('checks')??true));
+ }
+ const sourceList=el('ul');
+ sourceList.append(...sources.map(mergedSource));
+ if(sources.some(source=>!results[source.imageIndex].url))
+  sourceList.append(el('li','このタブに保存された認識結果です。再読み込み前の元画像は表示できません。','muted'));
+ for(const conflict of candidate.矛盾??[])sourceList.append(mergedConflict(conflict));
+ body.append(reviewDisclosure('sources',`出典（${candidate.画像.length}画像）`,sourceList,sectionStates.get('sources')??false));
+ body.append(reviewDisclosure('values','統合した項目',el('pre',JSON.stringify(selected.情報,null,2)),sectionStates.get('values')??false));
+ if(!isRegistered(state))body.append(registrationPanel);
+ return body;
+}
 function renderMerged(){
- const root=$('merged'), previous=root.querySelector('#merge-review');
- const openCards=new Set([...root.querySelectorAll('.merge-card[open]')].map(card=>card.dataset.sources));
+ const root=$('merged');
+ const previous=new Map([...root.querySelectorAll('.merge-card')].map(card=>[card.dataset.sources,{
+  open:card.querySelector('[aria-expanded]').getAttribute('aria-expanded')==='true',
+  sections:new Map([...card.querySelectorAll('[data-review-section]')].map(section=>[section.dataset.reviewSection,section.open]))
+ }]));
  root.replaceChildren();
- if(!results.length)return;
- const missing=el('ul',undefined,'merge-missing');
- results.forEach((result,imageIndex)=>result.entries.forEach((entry,entryIndex)=>{
-  if(validName(compact(entry.馬名)))return;
-  const row=el('li',sourceLabel(result,imageIndex,entryIndex));
-  row.append(el('br'),entryJump(imageIndex,entryIndex,true));
-  missing.append(row);
- }));
- if(missing.children.length)root.append(el('p','馬名を確認する候補','warn'),missing);
  const groups=groupedCandidates();
+ if(!groups.length){updateRegistrationProgress(groups);return;}
+ const header=el('div',undefined,'review-list-heading');
+ header.append(el('h3','登録候補と出典'),el('span',`${groups.length}頭`,'muted'));
+ root.append(header);
+ if(registrationError)root.append(el('p',registrationError,'warn'),
+  importButton('最新の所有馬データを読み直す',()=>refreshHorseStorage(true)));
+ const pairs=findSimilar(groups.filter(group=>group.candidate.馬名).map(({candidate})=>candidate));
+ if(pairs.length)root.append(el('p','名前が似ている馬がいます。出典で登録先を確認してください。','warn'));
+ for(const group of groups){
+  const {key,state,candidate,checks}=group, registered=isRegistered(state);
+  const card=el('div',undefined,'merge-card'+(registered?' merge-registered':''));
+  card.dataset.sources=key;
+  const selected=registration.editState(candidate,state);
+  const body=candidateBody(group,selected,previous.get(key)?.sections??new Map());
+  const open=Boolean(state.error)||(previous.get(key)?.open??groups.length===1);
+  body.id='import-candidate-'+group.sources[0].key.replace('/','-');
+  body.hidden=!open;
+  const toggle=importButton(candidate.馬名||'馬名未確認',()=>{
+   body.hidden=!body.hidden;
+   toggle.setAttribute('aria-expanded',String(!body.hidden));
+  },'review-name');
+  toggle.setAttribute('aria-expanded',String(open));
+  toggle.setAttribute('aria-controls',body.id);
+  const meta=el('div',undefined,'review-meta'), {性別,世代数,毛色,状態}=selected.情報;
+  const status=状態||candidate.画面区分;
+  if(status)meta.append(el('span',status,'review-state'+(status==='殿堂馬'?' review-hall':'')));
+  if(性別)meta.append(el('span',性別,性別==='牝'?'review-female':性別==='牡'?'review-male':''));
+  if(世代数)meta.append(el('span',世代数+'代'));
+  if(毛色)meta.append(el('span',毛色));
+  meta.append(el('span',candidate.画像.length+'画像','review-images'));
+  const row=el('div',undefined,'review-actions');
+  const statusText=registered?'登録完了':checks.length?`要確認 ${checks.length}件`:'確認事項なし';
+  const save=importButton(registered?'✓ 登録済み':'登録',()=>registerCandidates(key),'primary import-register');
+  save.disabled=registered||registering||busy||!horseStorage;
+  row.append(el('span',statusText,checks.length&&!registered?'review-warn':'review-ok'),save);
+  card.append(toggle,meta,row);
+  if(state.error&&!registered){
+   const error=el('p',state.error,'warn review-error');
+   error.setAttribute('role','status');
+   card.append(error);
+  }
+  card.append(body);
+  root.append(card);
+ }
+ const foot=el('div',undefined,'review-progress');
+ const progressLabel=el('p');progressLabel.id='register-progress-label';progressLabel.setAttribute('aria-live','polite');
+ const progress=el('progress');progress.id='register-progress';progress.setAttribute('aria-labelledby',progressLabel.id);
+ const all=importButton('全頭登録',()=>registerCandidates(),'primary import-register');all.id='register-all-inline';
+ foot.append(progressLabel,progress,all);
+ root.append(foot);
+ updateRegistrationProgress(groups);
+}
+function updateRegistrationProgress(groups=groupedCandidates()){
+ const total=groups.length, completed=groups.filter(({state})=>isRegistered(state)).length, remaining=total-completed;
+ const text=!total?'全頭登録':!remaining?'全頭登録完了':`全頭登録（${completed?'残り':''}${remaining}頭）`;
+ for(const id of ['register-all','register-all-inline']){
+  const button=$(id);
+  if(button){button.textContent=text;button.disabled=busy||registering||!remaining||!horseStorage;}
+ }
+ const progress=$('register-progress');
+ if(progress){progress.max=total;progress.value=completed;$('register-progress-label').textContent=`登録進捗 ${completed} / ${total}頭`;}
+}
+async function registerCandidates(key){
+ if(busy||registering||!horseStorage)return;
+ const groups=groupedCandidates().filter(group=>!isRegistered(group.state)&&(!key||key===group.key));
  if(!groups.length)return;
- const review=el('details');
- review.id='merge-review';
- review.open=previous?.open??true;
- review.append(el('summary',`登録候補と出典（${groups.length}件）`));
- const pairs=findSimilar(groups.map(({candidate})=>candidate));
- if(pairs.length){
-  review.append(el('h3','馬名が似ている候補'));
-  const list=el('ul');
-  for(const pair of pairs)list.append(el('li',`${pair.馬名1} ↔ ${pair.馬名2}（${pair.根拠.join('・')}）`,'warn'));
-  review.append(list);
- }
- for(const {candidate,sources} of groups){
-  const card=el('details',undefined,'merge-card');
-  card.dataset.sources=sources.map(({imageIndex,entryIndex})=>resultEntryId(imageIndex,entryIndex)).join(' ');
-  card.open=openCards.has(card.dataset.sources)||(!previous&&groups.length===1);
-  const {性別,世代数,毛色}=candidate.情報;
-  const label=[candidate.馬名,candidate.画面区分,世代数?`${世代数}代`:'',性別,毛色,`${candidate.画像.length}画像`,candidate.要確認.length?'要確認':''].filter(Boolean).join(' ・ ');
-  card.append(el('summary',label));
-  const list=el('ul');
-  list.append(...sources.map(mergedSource));
-  card.append(list);
-  if(candidate.矛盾?.length){
-   card.append(el('p','画像ごとに値が異なります。管理画面で採用する値を選べます。','warn'),...candidate.矛盾.map(mergedConflict));
+ const remainingWarnings=groups.filter(group=>group.checks.length).length;
+ if(remainingWarnings&&!confirm(key?
+  `「${groups[0].candidate.馬名||'馬名未確認'}」に確認が必要な項目が残っています。このまま登録しますか？`:
+  `未登録の${groups.length}頭のうち、${remainingWarnings}頭に確認が必要な項目が残っています。このまま登録しますか？`))return;
+ registering=true;
+ ui();
+ renderMerged();
+ const successes=[];
+ try{
+  for(const group of groups)formFor(group.key);
+  if(!saveImportDraft())throw Error('一時保存できません。結果をJSON保存し、空き容量を確認してください。');
+  await registration.withImportLock(()=>{
+   SH4.assertHorseStorage(localStorage,horseStorage);
+   let next=horseStorage.horses;
+   const used=new Set();
+   for(const group of groups){
+    const {key,candidate,sameCandidate}=group, state=formFor(key);
+    delete state.error;
+    try{
+     if(!candidate.馬名)throw Error('正しい馬名を入力してください。');
+     const selected=registration.editState(candidate,state);
+     const previous=registration.destination(selected,state,next,sameCandidate).previous;
+     if(previous&&used.has(previous.id))throw Error('同じ馬への更新が複数あります。登録内容を確認して個別に更新してください。');
+     const result=registration.register(selected,state,next,state.receipt,sameCandidate);
+     next=result.horses;
+     used.add(result.id);
+     successes.push(state);
+    }catch(error){state.error=error.message;}
+   }
+   if(successes.length){
+    horseStorage=SH4.writeHorseStorage(localStorage,horseStorage,next,{receipts:successes.map(state=>state.receipt)});
+    for(const state of successes)state.done=true;
+   }
+  });
+  const failures=groups.length-successes.length;
+  $('status').textContent=`${successes.length}頭を登録しました。${failures?` ${failures}頭は候補カードで登録内容を確認してください。`:''}`;
+ }catch(error){
+  for(const group of groups)formFor(group.key).error=error.message;
+  registrationError='登録できません：'+error.message;
+  $('status').textContent=registrationError;
+ }finally{
+  registering=false;
+  saveImportDraft();
+  renderResults();
+  if(key&&formFor(key).error){
+   const card=[...$('merged').querySelectorAll('.merge-card')].find(item=>item.dataset.sources===key);
+   if(card)highlightField(card.querySelector('.review-error'));
   }
-  if(candidate.要確認.length){
-   const details=el('details'),warnings=el('ul');
-   warnings.append(...candidate.要確認.map(note=>el('li',note,'warn')));
-   details.append(el('summary',`確認が必要な内容（${candidate.要確認.length}件）`),warnings);
-   card.append(details);
-  }
-  const details=el('details');
-  details.append(el('summary','統合した項目'),el('pre',JSON.stringify(candidate.情報,null,2)));
-  card.append(details);
-  review.append(card);
  }
- root.append(review);
 }
 function fullTitleGrid(c,y){
  const p=pixels(c),activeTitles=[];
@@ -563,13 +933,14 @@ let isStats=['detail','hallStats'].includes(type),isApt=['apt','hallApt'].includ
 let scaleY=grid?(grid.at(-1)-grid[0])/(grid.length-1)/61.8:1;if(Math.abs(scaleY-1)<.035)scaleY=1;
 let rel=(off)=>Math.round(y+off*scaleY),len=(h)=>Math.round(h*scaleY);
 r.diagnostics.scaleY=scaleY;
+let traitsHeading=false;
 if(hall){add('name',124,rel(-207),382,len(46));add('basic',119,rel(-110),260,len(35));add('prize',385,rel(-110),259,len(35));add('style',132,rel(-79),181,len(30));}
 else{add('name',149,rel(-122),455,len(42));add('basic',149,rel(-80),324,len(33));add('style',478,rel(-80),178,len(33));add('prize',400,rel(-48),255,len(33));}
 
 if(regions.name){keys.push('nameAlt');strips.push(glyphStrip(c,...regions.name));}
 if(regions.prize){keys.push('prizeAlt');let [px,py,pw,ph]=regions.prize;strips.push(glyphStrip(c,Math.max(px,486),py,px+pw-Math.max(px,486),ph));}
 if(type==='detail'||type==='hallStats'){add('total',50,rel(174),288,len(95));specialKind='stats';cell('win',485,rel(162),165,len(56));cell('place',485,rel(223),165,len(56));if(grid){for(let i=0;i<8;i++){let a=grid[i*2],b=grid[i*2+1];cell('count'+i,155,a+9,490,b-a-18);}tailStart=grid[16]+10;}else r.notes.push('詳細戦績表の罫線が一致しません。未認識として扱います。');}
-if(type==='apt'||type==='hallApt'){specialKind='apt';if(grid){add('dist',191,grid[0]+8,459,grid[1]-grid[0]-16);for(let i=0;i<7;i++){let a=grid[i+1],b=grid[i+2];if(i===6){add('aL'+i,192,a+8,149,b-a-16);add('aR'+i,504,a+8,149,b-a-16);}else{cell('aL'+i,192,a+8,149,b-a-16);cell('aR'+i,504,a+8,149,b-a-16);}}let start=grid[8]+len(158);let end=ruleLines(c).find(v=>v>start+len(65))||start+len(175);add('traits',33,start,625,Math.min(len(175),end-start-5,c.height-start),2);}else r.notes.push('適性表の罫線が一致しません。');}
+if(type==='apt'||type==='hallApt'){specialKind='apt';if(grid){add('dist',191,grid[0]+8,459,grid[1]-grid[0]-16);for(let i=0;i<7;i++){let a=grid[i+1],b=grid[i+2];if(i===6){add('aL'+i,192,a+8,149,b-a-16);add('aR'+i,504,a+8,149,b-a-16);}else{cell('aL'+i,192,a+8,149,b-a-16);cell('aR'+i,504,a+8,149,b-a-16);}}let start=grid[8]+len(158);traitsHeading=traitHeadingVisible(pixels(c),grid[8]+len(24),Math.min(c.height,start-len(19)));let end=ruleLines(c).find(v=>v>start+len(65))||start+len(175);add('traits',33,start,625,Math.min(len(175),end-start-5,c.height-start),2);}else r.notes.push('適性表の罫線が一致しません。');}
 if(type==='titles'){
  r.titleGrid=fullTitleGrid(c,y);
  boxes=titleGridBoxes(boxes,y);
@@ -619,7 +990,7 @@ if(pa){if(!e.獲得賞金){e.獲得賞金=pa;r.notes.push('獲得賞金：補助
 if(!e.馬名)r.notes.push('馬名未認識。入力してください。');
 if(!e.年齢区分&&ageHint(v.basic||''))r.notes.push('年齢区分：古馬の可能性（候補・要確認）。原画像を確認して入力してください。');
 if(type==='detail'||type==='hallStats'){let total=compact(v.total).match(/(\d+)戦(\d+)勝/);e.出走回数=total?.[1]||'';e.勝利数=total?.[2]||'';e.勝率=pct(v.win);e.連対率=pct(v.place);r.notes.push('グレード別の勝率・連対率は着順数から計算（小数第2位まで切り捨て）。総合率は画像から読み取り。');e.詳細戦績=grades.map((g,i)=>{let a=counts(v['count'+i]);return {グレード:g,'1着':a[0],'2着':a[1],'3着':a[2],着外:a[3],勝率:rateFrom(a,1),連対率:rateFrom(a,2)};});if(e.詳細戦績.every(row=>statKeys.slice(0,4).every(k=>/^\d+$/.test(row[k])))){let a=statKeys.slice(0,4).map(k=>String(e.詳細戦績.reduce((n,row)=>n+Number(row[k]),0)));let derived={出走回数:String(a.reduce((n,v)=>n+Number(v),0)),勝利数:a[0],勝率:rateFrom(a,1),連対率:rateFrom(a,2)};let filled=[];for(const k in derived)if(e[k]===''){e[k]=derived[k];filled.push(k);}if(filled.length)r.notes.push('詳細戦績から補完（画像の総合値は未認識・要確認）：'+filled.join('、'));}}
-if(type==='apt'||type==='hallApt'){e.距離=distanceRange(v.dist);if(e.距離&&/m(?:未満)?\d/.test(compact(v.dist)))r.notes.push('距離：区切り記号を補完（要確認）');for(let i=0;i<7;i++){e[aptLeft[i]]=aptValue(v['aL'+i],aptLeft[i]);e[aptRight[i]]=aptValue(v['aR'+i],aptRight[i]);}e.特性=normalizeTraits(batch.lines?.[keys.indexOf('traits')]||v.traits).split('\n').map(traitCandidate).filter(Boolean).join('\n');}
+if(type==='apt'||type==='hallApt'){e.距離=distanceRange(v.dist);if(e.距離&&/m(?:未満)?\d/.test(compact(v.dist)))r.notes.push('距離：区切り記号を補完（要確認）');for(let i=0;i<7;i++){e[aptLeft[i]]=aptValue(v['aL'+i],aptLeft[i]);e[aptRight[i]]=aptValue(v['aR'+i],aptRight[i]);}const observation=traitObservation(batch.lines?.[keys.indexOf('traits')]||v.traits,regions.traits,pixels(c),traitsHeading);e.特性=observation.value;r.diagnostics.traitObservation=observation;}
 if(type==='titles'){let titles=mappedTitles?[...mappedTitles]:[];
 if(mappedTitles){
  r.titleRegions=boxes.map((b,i)=>({...b,text:'',candidate:mappedTitles[i],source:'layout'}));
@@ -756,6 +1127,7 @@ function precisionControls(result,article){
   result.precisionSupplements={...result.precisionSupplements,...info};
   precisionReviews.set(result,{filled:true,message:`空欄 ${fields.length}項目を補いました。`});
   if(runStats===review.timing)runStats.reviewOutcome='supplemented';
+  saveImportDraft();
   renderResults();
   focusPrecisionResult(result);
  };
@@ -784,6 +1156,7 @@ function precisionControls(result,article){
   if(hasEditedResult(result)&&!confirm('この画像の手入力した修正や補完した値を消し、精密認識の候補に置き換えますか？'))return;
   const index=results.indexOf(result);
   results[index]=candidate;
+  saveImportDraft();
   if(runStats===review.timing){
    runStats.resultIndices=[index+1];
    runStats.reviewOutcome='accepted';
@@ -804,6 +1177,7 @@ function precisionControls(result,article){
 function renderImportEntry(result,entry,index,imageIndex){
  const block=el('div',undefined,'line');
  block.id=resultEntryId(imageIndex,index);
+ if(registeredSource(sourceKey(result,index)))block.classList.add('source-registered');
  const fields=el('div',undefined,'fields'),warnings=el('div');
  function showWarnings(){
   const stats=new Set(entry.詳細戦績?checkStats(entry):[]);
@@ -819,11 +1193,17 @@ function renderImportEntry(result,entry,index,imageIndex){
   const label=el('label',key,'field'+(multiple||key==='馬名'?' wide':''));
   const input=el(multiple?'textarea':'input');
   if(!multiple)input.type='text';
+  input.dataset.ocrField=key;
   if(key==='馬名')input.dataset.horseName='';
   input.value=value??'';
   input.placeholder='未認識・未登録';
   input.oninput=()=>{
    entry[key]=input.value;
+   result.manualFields??={};
+   const edited=new Set(result.manualFields[index]);
+   edited.add(key);
+   result.manualFields[index]=[...edited];
+   saveImportDraft();
    showWarnings();
    block.querySelector('.stats')?.dispatchEvent(new Event('refreshstats'));
    renderMerged();
@@ -843,6 +1223,7 @@ function renderImportEntry(result,entry,index,imageIndex){
 }
 function renderResults(){
  const root=$('results');
+ const expanded=new Map([...root.querySelectorAll('details[data-result-key]')].map(node=>[node.dataset.resultKey,node.open]));
  root.replaceChildren();
  renderMerged();
  if(!results.length)root.append(el('div','結果はここに表示されます','empty'));
@@ -854,9 +1235,16 @@ function renderResults(){
   if(result.url)text.append(el('br'),originalImageLink(result));
   head.append(image,text);
   article.append(head);
-  if(result.url&&result.entries.length)article.append(precisionControls(result,article));
+  if(result.url&&result.entries.length&&!lockedResult(result))article.append(precisionControls(result,article));
   for(const note of result.notes||[])article.append(el('p',note,'warn'));
-  result.entries.forEach((entry,index)=>article.append(renderImportEntry(result,entry,index,imageIndex)));
+  if(result.entries.length){
+   const inputs=el('details',undefined,'result-entry-fields');
+   inputs.dataset.resultKey=sourceKey(result,0);
+   inputs.open=expanded.get(inputs.dataset.resultKey)??results.length===1;
+   inputs.append(el('summary',`候補の入力欄（${result.entries.length}頭）`));
+   result.entries.forEach((entry,index)=>inputs.append(renderImportEntry(result,entry,index,imageIndex)));
+   article.append(inputs);
+  }
   const diagnostic=el('details');
   diagnostic.append(el('summary','全文OCR・診断情報'),el('pre',result.raw||'（なし）'));
   for(const data of [result.diagnostics,result.profile,result.titleRegions?.length?result.titleRegions:null]){
@@ -879,7 +1267,9 @@ function renderRunTiming(){
  $('run-processing').textContent=runStats.processingSeconds.toFixed(2)+'秒';
 }
 async function runRecognition(items,retry,reviewPrevious){
- if(busy||!items.length)return;
+ if(busy||registering)return;
+ items=items.filter(item=>!results.some(result=>result.url===item.url&&lockedResult(result)));
+ if(!items.length)return;
  busy=true;
  cancelled=false;
  desiredWhitelist='';
@@ -887,7 +1277,7 @@ async function runRecognition(items,retry,reviewPrevious){
  engine=$('engine').value;
  if(activeEngine!==engine){controller?.abort();controller=null;activeEngine=engine;}
  const previous=results;
- results=retry?results.filter(r=>r.url):[];
+ results=retry?results.filter(r=>r.url||r.entries.length):results.filter(lockedResult);
  releaseUnusedImages(previous);
  const positions=new Map(results.map((r,i)=>[r.url,i])), processed=[];
  function record(result){
@@ -902,6 +1292,7 @@ async function runRecognition(items,retry,reviewPrevious){
   }
   if(!positions.has(result.url))positions.set(result.url,results.length);
   results[positions.get(result.url)]=result;
+  saveImportDraft();
  }
  renderResults();
  ui();
@@ -1009,8 +1400,8 @@ $('start').onclick=()=>{
  return runRecognition(queue,false);
 };
 $('retry').onclick=()=>runRecognition(retryItems(),true);
-function json(){const candidates=mergeCandidates();return JSON.stringify({version:'sh4-import-medium-v01',engine,baseline:'v11',pipeline:'v41',timing:runStats,exportedAt:new Date().toISOString(),mergedCandidates:candidates,possibleMatches:findSimilar(candidates),results:results.map(({url,stylePreview,...r})=>r)},null,2);}
-$('transfer').onclick=()=>{try{const candidates=mergeCandidates();if(!candidates.length)throw Error('馬名を確認してください');const key=SH4.storageKeys.draft;const previous=JSON.parse(sessionStorage.getItem(key)||'[]');sessionStorage.setItem(key,JSON.stringify([...previous,...candidates]));leavingImport=true;location.href='index.html#active';}catch(e){$('status').textContent='候補を渡せません：'+e.message;}};
+function json(){const candidates=mergeCandidates();return JSON.stringify({version:'sh4-import-medium-v01',engine,baseline:'v11',pipeline:'v41',timing:runStats,exportedAt:new Date().toISOString(),mergedCandidates:candidates,possibleMatches:findSimilar(candidates.filter(candidate=>candidate.馬名)),results:results.map(({url,stylePreview,id,manualFields,...r})=>r)},null,2);}
+$('register-all').onclick=()=>registerCandidates();
 $('export').onclick=()=>{let u=URL.createObjectURL(new Blob([json()],{type:'application/json'})),a=el('a');a.href=u;a.download='SH4_import_medium_v01_'+engine+'_results.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
-$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(json());$('status').textContent='結果をコピーしました';}catch{let a=el('textarea');a.value=json();document.body.append(a);a.select();let ok=document.execCommand('copy');a.remove();$('status').textContent=ok?'結果をコピーしました':'コピーできません。JSON保存を使用してください。';}};renderQueue();renderResults();
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(json());$('status').textContent='結果をコピーしました';}catch{let a=el('textarea');a.value=json();document.body.append(a);a.select();let ok=document.execCommand('copy');a.remove();$('status').textContent=ok?'結果をコピーしました':'コピーできません。JSON保存を使用してください。';}};renderQueue();renderResults();refreshHorseStorage();
 </script></body></html>
