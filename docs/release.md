@@ -24,6 +24,8 @@
 
 ## 正式リリースとロールバック
 
+Ver.1.1.0の切り戻し先は `v1.0.0`（`b8f14b0f01eb178166e4a0cdd9744afdfa805c34`）。正式版配信リポジトリの手動ワークフローにこのタグとSHAを指定する。どちらの版も正式版URLと `sh4-manager-v2` の保存形式を共通にしており、切り戻し中も同じ登録馬を利用できる。 [Ver.1.1.0の公開・検証記録](development.md#ver110の正式公開)
+
 1. 候補のコミット、変更点、テスト、未確認の実機項目を示して、正式公開の承認を得る。ソースリポジトリの `main` に承認されたコミットを反映し、そのコミットに正式タグを付ける。Ver.1.0.0は既存のタグ `v1.0.0` とコミット `b8f14b0f01eb178166e4a0cdd9744afdfa805c34` を使用する。
 2. 初回のみ、配信専用リポジトリで **Settings → Pages → Build and deployment → Source → GitHub Actions** を選ぶ。更新のたびに配信先や設定を作り直す必要はない。 [新サイトのPages設定](https://github.com/sh4-manager/sh4-manager.github.io/settings/pages)
 3. 配信専用リポジトリの **SH4 production Pages** を `main` から手動実行する。例は `gh workflow run pages.yml --repo sh4-manager/sh4-manager.github.io --ref main -f tag=v1.0.0 -f revision=b8f14b0f01eb178166e4a0cdd9744afdfa805c34`。ワークフローは正式タグが指定したSHAと一致し、ソースの `main` に含まれている場合のみビルドする。定期実行とpush時の自動配信はない。 [新正式版ワークフロー](https://github.com/sh4-manager/sh4-manager.github.io/actions/workflows/pages.yml)
