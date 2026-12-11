@@ -50,3 +50,10 @@
 .dashboard-backup-date time{display:block;font-weight:650;color:#f0f7ff}
 .dashboard-backup .warn{margin-bottom:0;font-size:12px}
 .dashboard-empty{margin:0;padding:8px 10px;color:#bccce0;font-size:12px}
+
+.menu-import-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.menu-import-card.menu-card{display:flex;flex-direction:column;justify-content:center;gap:5px;min-height:96px;text-align:center;padding:9px 4px}
+.menu-import-card.menu-card::after{display:none}
+.menu-import-card strong{font-size:clamp(14px,4.3vw,18px)}
+.menu-import-card:first-child{border-color:#d9bb77}
+.menu-import-card:first-child svg{color:#edc77b}

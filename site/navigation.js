@@ -7,6 +7,7 @@
   all:'M5 8h14l2 4H3zM3 16h18M6 20h12',
   top:'M3 11l9-8 9 8M6 10v11h12V10m-8 11v-7h4v7',
   import:'M4 8v12h16V8M12 3v11m-4-4 4 4 4-4',
+  'quick-import':'M13 2 4 14h7l-1 8 10-12h-7l1-8z',
   scan:'M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4M3 12h18',
   settings:'M5 6h14M5 12h14M5 18h14M9 4v4m6 2v4m-6 2v4',
   backup:'M6 7c0-4 12-4 12 0s-12 4-12 0v10c0 4 12 4 12 0V7M6 12c0 4 12 4 12 0',

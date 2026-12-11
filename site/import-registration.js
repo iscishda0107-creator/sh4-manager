@@ -18,6 +18,15 @@
   const choices=new Map((candidate.矛盾??[]).map(conflict=>[conflict.項目,choiceIndex(conflict,state)]));
   const selected=model.chooseOcrValues(candidate,choices);
   if(state.status)selected.情報.状態=state.status;
+  if(state.quick){
+   const {name,values={},generation,strength}=state.quick;
+   if(name!==undefined)selected.馬名=name;
+   for(const field of ['世代数','性別','状態']){
+    if(Object.hasOwn(values,field))selected.情報[field]=values[field];
+   }
+   if(generation?.value&&!state.quick.manualGeneration)selected.情報.世代数=generation.value;
+   if(strength)selected.情報.強さコメント=strength;
+  }
   return selected;
  }
 
@@ -41,14 +50,30 @@
   if(choice.verification&&state.verified!==choice.verification)
    throw Error('元画像を確認し、登録先を確認してください。');
   if(!choice.previous&&horses.some(horse=>horse.id===receipt))throw Error('この候補の登録結果を確認してください。');
-  const record=model.fromOCR(candidate,choice.previous);
+  const payload=candidate.取り込み区分==='quick'?{...candidate,
+   情報:Object.fromEntries(['世代数','性別','状態'].map(field=>[field,candidate.情報[field]]))}:candidate;
+  const record=model.fromOCR(payload,choice.previous);
   record.id=choice.previous?.id??receipt;
-  return {horses:model.save(horses,record),id:record.id};
+  let retireSources=false;
+  if(state.quick){
+   if(state.quick.strength)record.強さコメント=state.quick.strength;
+   const sources=state.quick.sources;
+   if(sources?.length){
+    record.配合元=[...sources];
+    retireSources=!choice.previous;
+    if(retireSources&&horses.some(horse=>sources.includes(horse.id)&&horse.状態!=='殿堂馬')&&
+       state.quick.retireApproval!==sourceSignature(sources))
+     throw Error('配合元を殿堂馬へ変更することを確認してください。');
+   }
+  }
+  return {horses:model.save(horses,record,{retireSources}),id:record.id};
  }
 
- function readDraft(storage){
+ function sourceSignature(ids){return JSON.stringify([...ids].sort());}
+
+ function readDraft(storage,kind){
   try{
-   const draft=JSON.parse(storage.getItem(draftKey)||'null');
+   const draft=JSON.parse(storage.getItem(kind==='quick'?draftKey+':quick':draftKey)||'null');
    if(Array.isArray(draft?.results)&&Array.isArray(draft?.forms))
     return {
      results:draft.results.filter(result=>typeof result?.file==='string'&&typeof result.type==='string'&&
@@ -60,21 +85,22 @@
   return {results:[],forms:new Map()};
  }
 
- function writeDraft(storage,results,forms){
+ function writeDraft(storage,results,forms,kind){
+  const key=kind==='quick'?draftKey+':quick':draftKey;
   // Object URLs are document-scoped. Retain recognized and edited fields without keeping image blobs.
   const restorable=results.map(({id,file,type,entries,ocrEntries,notes,diagnostics,manualFields})=>({
    id,file,type,entries,ocrEntries,notes,manualFields,
    diagnostics:{traitObservation:diagnostics?.traitObservation,titleTail:diagnostics?.titleTail}
   }));
-  if(!restorable.length){storage.removeItem(draftKey);return;}
-  storage.setItem(draftKey,JSON.stringify({results:restorable,forms:[...forms]}));
+  if(!restorable.length){storage.removeItem(key);return;}
+  storage.setItem(key,JSON.stringify({results:restorable,forms:[...forms]}));
  }
 
  function withImportLock(callback){
   return root.navigator?.locks?.request(model.storageKeys.horses,callback)??callback();
  }
 
- const api={newHorse,existingHorse,choiceIndex,editState,destination,register,readDraft,writeDraft,withImportLock};
+ const api={newHorse,existingHorse,choiceIndex,editState,destination,register,sourceSignature,readDraft,writeDraft,withImportLock};
  if(typeof module!=='undefined')module.exports=api;
  else root.SH4ImportRegistration=api;
 })(globalThis);

@@ -105,3 +105,55 @@ test('a chosen OCR value is retained by value when an additional image changes o
  assert.equal(I.editState(record([second,first]),state).情報.獲得賞金,'900');
  assert.equal(I.editState(record([first]),state).情報.獲得賞金,undefined);
 });
+
+test('quick intake updates only the allowed OCR fields and keeps omitted manual values',()=>{
+ const basic={...candidate,取り込み区分:'quick',情報:{...candidate.情報,芝:'D',特性:'架空のOCR値'}};
+ const state={target:I.existingHorse(target.id),quick:{values:{世代数:'14'},sources:[]}};
+ const selected=I.editState(basic,state);
+ state.verified=I.destination(selected,state,horses).verification;
+ const updated=I.register(selected,state,horses,'receipt').horses.find(horse=>horse.id===target.id);
+ assert.equal(updated.世代数,'14');
+ assert.equal(updated.獲得賞金,target.獲得賞金);
+ assert.equal(updated.芝,target.芝);
+ assert.equal(updated.特性,target.特性);
+ assert.equal(updated.強さコメント,target.強さコメント);
+ assert.deepEqual(updated.配合元,target.配合元);
+});
+
+test('quick intake binds explicit retirement approval to the chosen breeding sources',()=>{
+ const basic={馬名:'新規試験馬',取り込み区分:'quick',情報:{状態:'現役馬',性別:'牡'}};
+ const state={quick:{sources:[parent.id],strength:'潜在・下'}};
+ assert.throws(()=>I.register(basic,state,horses,'receipt'),/殿堂馬へ変更/);
+ state.quick.retireApproval=I.sourceSignature(state.quick.sources);
+ const result=I.register(basic,state,horses,'receipt');
+ assert.equal(result.horses.find(horse=>horse.id===parent.id).状態,'殿堂馬');
+ const offspring=result.horses.find(horse=>horse.id===result.id);
+ assert.equal(offspring.強さコメント,'潜在・下');
+ assert.deepEqual(offspring.配合元,[parent.id]);
+ assert.throws(()=>I.register(basic,{quick:{sources:['receipt']}},[],'receipt'),/自分自身/);
+});
+
+test('quick and normal intake drafts are isolated in a browser tab',()=>{
+ const storage=storageFixture();
+ const result=name=>({id:name,file:'same.jpg',type:'apt',entries:[{馬名:name}]});
+ const form={receipt:'quick-registration',choices:{},acknowledged:{},quick:{name:'手入力馬',values:{世代数:'20'}}};
+ const normal=result('通常馬'), quick=result('簡易馬');
+ I.writeDraft(storage,[normal],new Map());
+ I.writeDraft(storage,[quick],new Map([['簡易馬/0',form]]),'quick');
+ assert.equal(I.readDraft(storage).results[0].entries[0].馬名,'通常馬');
+ assert.deepEqual(I.readDraft(storage,'quick').forms.get('簡易馬/0'),form);
+ I.writeDraft(storage,[],new Map(),'quick');
+ assert.equal(I.readDraft(storage,'quick').results.length,0);
+ assert.equal(I.readDraft(storage).results.length,1);
+});
+
+test('a manual generation can override a calculation without erasing its source result',()=>{
+ const basic={馬名:'試験馬',情報:{世代数:'12'}};
+ const generation=M.offspringGeneration([{世代数:'18'},{世代数:''}]);
+ const state={quick:{values:{世代数:'15'},generation}};
+ assert.equal(I.editState(basic,state).情報.世代数,'19');
+ state.quick.manualGeneration=true;
+ assert.equal(I.editState(basic,state).情報.世代数,'15');
+ assert.deepEqual(state.quick.generation,{value:'19',unknown:1,outOfRange:false});
+ assert.equal(basic.情報.世代数,'12');
+});

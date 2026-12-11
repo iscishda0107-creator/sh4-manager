@@ -1,0 +1,11 @@
+.breeding-editor{margin-bottom:7px}
+.breeding-selected{display:grid;gap:4px;list-style:none;margin:0 0 7px;padding:0}
+.breeding-selected li{
+ display:flex;align-items:center;justify-content:space-between;gap:6px;
+ border:1px solid #547ca2;border-radius:8px;background:#203854;color:#d9edff;
+ padding:2px 5px 2px 8px;overflow-wrap:anywhere;font-size:13px;
+}
+.breeding-selected .breeding-female{border-color:#9d72a4;background:#3d2e49;color:#f1dcf3}
+.breeding-selected button{min-height:44px;flex:none;font-size:13px}
+.breeding-selector{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:6px;margin-top:5px}
+.breeding-selector button{min-height:44px}

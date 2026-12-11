@@ -186,8 +186,9 @@ function dashboard(){
  const quick=dashboardSection('クイックメニュー','MENU'), menu=E('div',undefined,'dashboard-stack');
  for(const [label,description,icon,destination] of [
   [quickRegistrationLabel,'馬名だけでも登録できます','active',()=>edit(M.blank(),{quickFrom:'top'})],
+  ['簡易取り込み','基本情報を認識','quick-import','import.html?mode=quick'],
+  ['通常取り込み','詳細情報を認識','scan','import.html?mode=normal'],
   ['全所有馬一覧へ','すべての登録馬を確認','all',()=>home('all')],
-  ['スクショ取り込みへ','画像から馬の情報を自動認識','scan','import.html'],
   ['バックアップ・復元へ','育成データを保護','backup',backup],
  ]){
   const classes='dashboard-card menu-card';
@@ -197,7 +198,11 @@ function dashboard(){
   const text=E('span');
   text.append(E('strong',label),E('small',description));
   entry.append(SH4Nav.icon(icon),text);
-  menu.append(entry);
+  if(typeof destination==='string'){
+   entry.classList.add('menu-import-card');
+   if(icon==='quick-import')menu.append(E('div',undefined,'menu-import-pair'));
+   menu.lastElementChild.append(entry);
+  }else menu.append(entry);
  }
  if(pending.length)menu.append(B(`未登録の認識候補（${pending.length}件）へ`,()=>home('active')));
  quick.append(menu);
@@ -459,79 +464,6 @@ function review(i,previous,destination=tab){
  captureView=()=>({choices:[...choices],target,top:window.scrollY});
  restoreScroll(previous?.top);
 }
-function breedingEditor(horse,onChange){
- const {byId,offspring}=M.breedingGraph(horses);
- const excluded=M.familyFrom(horse.id,id=>offspring.get(id)??[]);
- const choices=horses.filter(source=>M.sourceSexes.includes(source.性別)&&!excluded.has(source.id));
- choices.sort((a,b)=>a.馬名.localeCompare(b.馬名,'ja')||a.id.localeCompare(b.id));
- const nameTotals=new Map(), nameOrdinals=new Map();
- for(const source of choices)nameTotals.set(source.馬名,(nameTotals.get(source.馬名)??0)+1);
- const labels=new Map(choices.map(source=>{
-  const number=(nameOrdinals.get(source.馬名)??0)+1;
-  nameOrdinals.set(source.馬名,number);
-  const identifier=nameTotals.get(source.馬名)>1?`（同名 ${number}）`:'';
-  return [source.id,[source.馬名+identifier,source.性別,source.世代数&&source.世代数+'代',source.状態].filter(Boolean).join(' ・ ')];
- }));
- const form=E('div',undefined,'breeding-editor'), summary=E('p',undefined,'muted');
- summary.setAttribute('role','status');
- const chosen=E('ul',undefined,'breeding-selected'), query=field('配合元を馬名で検索','',null,renderOptions);
- const search=query.lastElementChild;
- search.type='search';
- const label=E('label','追加する配合元'), select=E('select');
- select.setAttribute('aria-label','追加する配合元');
- label.append(select);
- function sourcesChanged(){
-  onChange(horse.配合元.map(id=>byId.get(id)));
-  render();
- }
- const add=B('追加',()=>{
-  if(!select.value)return;
-  horse.配合元.push(select.value);
-  search.value='';
-  sourcesChanged();
- });
- select.onchange=()=>{add.disabled=!select.value;};
- function renderOptions(){
-  const searchTerm=search.value.normalize('NFKC').trim().toLowerCase();
-  const selected=new Set(horse.配合元);
-  const used=sex=>horse.配合元.filter(id=>byId.get(id)?.性別===sex).length;
-  const matches=choices.filter(source=>!selected.has(source.id)&&used(source.性別)<M.sourceLimit&&
-   source.馬名.normalize('NFKC').toLowerCase().includes(searchTerm));
-  const placeholder=E('option',matches.length?'登録済みの馬を選択':'追加できる馬がいません');
-  placeholder.value='';
-  select.replaceChildren(placeholder,...matches.map(source=>{
-   const option=E('option',labels.get(source.id));
-   option.value=source.id;
-   return option;
-  }));
-  select.disabled=!matches.length;
-  add.disabled=true;
- }
- function render(){
-  const male=horse.配合元.filter(id=>byId.get(id)?.性別==='牡').length;
-  const female=horse.配合元.length-male;
-  summary.textContent=`${horse.配合元.length} / 8頭（牡 ${male} / 4・牝 ${female} / 4）`;
-  chosen.replaceChildren(...horse.配合元.map(id=>{
-   const source=byId.get(id);
-   const item=E('li',undefined,source?.性別==='牡'?'breeding-male':'breeding-female');
-   const name=labels.get(id)??(source?`${source.馬名} ・ ${source.性別}`:'参照先が見つかりません');
-   const remove=B('解除',()=>{
-    horse.配合元=horse.配合元.filter(value=>value!==id);
-    sourcesChanged();
-    search.focus();
-   });
-   remove.setAttribute('aria-label',name+'を解除');
-   item.append(E('span',name),remove);
-   return item;
-  }));
-  renderOptions();
- }
- const selector=E('div',undefined,'breeding-selector');
- selector.append(label,add);
- form.append(summary,chosen,query,selector);
- render();
- return form;
-}
 function edit(record,{idx=null,warnings=[],route,quickFrom}={}){
  const h=JSON.parse(JSON.stringify(record));
  h.id=h.id||crypto.randomUUID();
@@ -654,7 +586,7 @@ function edit(record,{idx=null,warnings=[],route,quickFrom}={}){
     report('計算値を反映しました。保存前に確認してください。');
    }));
  }
- const sources=breedingEditor(h,updateGeneration);
+ const sources=SH4BreedingEditor.create(horses,h,updateGeneration);
  const pedigree=quick?E('section',undefined,'edit-section edit-section-open'):section('配合元',sources);
  if(quick){
   pedigree.append(E('h2','配合元','edit-section-title'),sources);
