@@ -218,6 +218,7 @@ function clearImportBatch(){
  results=[];
  importForms.clear();
  runStats=null;
+ Object.assign(importBatches[importKind],{results,forms:importForms,timing:null,status:'待機中',progress:0});
  releaseUnusedImages(previous);
  saveImportDraft();
  renderQueue();
@@ -542,7 +543,10 @@ function formState(key){
  return {choices:{...previousState.choices},...(previousState.quick?{quick:structuredClone(previousState.quick)}:{})};
 }
 function formFor(key){
- if(!importForms.has(key))importForms.set(key,{...formState(key),choices:{...formState(key).choices},acknowledged:{},receipt:crypto.randomUUID()});
+ if(!importForms.has(key)){
+  const draft=formState(key);
+  importForms.set(key,{...draft,choices:{...draft.choices},acknowledged:{},receipt:crypto.randomUUID()});
+ }
  return importForms.get(key);
 }
 function isRegistered(state){
@@ -867,8 +871,10 @@ function quickWarnings(group,body){
    highlightField(control??body.querySelector('[data-review-section="destination"] select'));
   },'entry-jump');
   row.append(jump,el('small',message));
-  if(group.sources.some(source=>results[source.imageIndex]?.reviewAreas?.[source.entryIndex]?.[field]&&results[source.imageIndex]?.url))
-   row.append(importButton('元画像',()=>openQuickImages(group,field,jump),'entry-jump'));
+  if(group.sources.some(source=>results[source.imageIndex]?.reviewAreas?.[source.entryIndex]?.[field]&&results[source.imageIndex]?.url)){
+   const sourceButton=importButton('元画像',()=>openQuickImages(group,field,sourceButton),'entry-jump');
+   row.append(sourceButton);
+  }
   list.append(row);
  }
  return list;
