@@ -112,6 +112,17 @@ const schema=2;
 const sourceLimit=4;
 const sourceSexes=['牡','牝'];
 const sexForState=Object.freeze({種牡馬:'牡',繁殖牝馬:'牝'});
+function offspringGeneration(sources){
+ const known=sources.map(source=>source?.世代数).filter(value=>
+  /^\d+$/.test(value??'')&&Number.isSafeInteger(Number(value)));
+ const maximum=Math.max(...known.map(Number));
+ const outOfRange=maximum===Number.MAX_SAFE_INTEGER;
+ return {
+  value:known.length&&!outOfRange?String(maximum+1):'',
+  unknown:sources.length-known.length,
+  outOfRange,
+ };
+}
 function breedingGraph(horses){
  const byId=new Map(horses.map(horse=>[horse.id,horse]));
  const offspring=new Map(horses.map(horse=>[horse.id,[]]));
@@ -262,5 +273,5 @@ function copyLegacyRecords(storage,source){
  }
  storage.setItem(storageKeys.legacyHorses,source.raw);
 }
-const api={schema,sourceLimit,sourceSexes,sexForState,breedingGraph,familyFrom,grades,apt,states,strength,counts,fields,blank,fromOCR,ocrRunningStyle,ocrIdentityDifferences,ocrChanges,ocrGroups,combineOcrSources,chooseOcrValues,totals,save,checkBackup,storageKeys,legacyRecords,legacySelection,copyLegacyRecords};if(typeof module!=='undefined')module.exports=api;else root.SH4=api;
+const api={schema,sourceLimit,sourceSexes,sexForState,offspringGeneration,breedingGraph,familyFrom,grades,apt,states,strength,counts,fields,blank,fromOCR,ocrRunningStyle,ocrIdentityDifferences,ocrChanges,ocrGroups,combineOcrSources,chooseOcrValues,totals,save,checkBackup,storageKeys,legacyRecords,legacySelection,copyLegacyRecords};if(typeof module!=='undefined')module.exports=api;else root.SH4=api;
 })(globalThis);

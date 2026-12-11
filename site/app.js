@@ -3,6 +3,7 @@ if(!SH4Release.allowed){document.body.textContent='この版は配信用のURL�
 const $=x=>document.getElementById(x),M=SH4,root=$('screen'),msg=$('message');let horses=[],tab='active',pending=[],current=null;let storageOK=false,loadedRaw=null,loadedLegacyRaw=null,legacyDigest=null,storageConflict=false,migration=null;const treeViews=new Map();
 const E=(tag,text,cls)=>{let e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};const B=(text,fn,cls)=>{let b=E('button',text,cls);b.type='button';b.onclick=fn;return b;};const panel=()=>E('section',undefined,'panel');const note=t=>E('p',t,'muted');const say=(s,err=false)=>{msg.textContent=s;msg.className=err?'warn':'';};const keys=M.storageKeys;
 const samples=SH4Release.channel==='development'?globalThis.SH4Samples:null;
+const quickRegistrationLabel='＋ 簡易登録';
 const listModes={
  active:{title:'現役馬一覧',major:'active',includes:horse=>horse.状態!=='殿堂馬'},
  runners:{title:'現役馬一覧',major:'active',includes:horse=>horse.状態==='現役馬'},
@@ -120,6 +121,7 @@ function home(destination=tab,previous){
  captureView=()=>({...state,top:window.scrollY});
  current=null;
  const actions=E('div',undefined,'row');
+ if(tab==='active'||tab==='runners')actions.append(B(quickRegistrationLabel,()=>edit(M.blank(),{quickFrom:'list'}),'primary'));
  actions.append(B('＋ 手入力で登録',()=>edit(M.blank())));
  if(samples&&storageOK&&!horses.length)actions.append(B('サンプル馬を登録',addDemoHorses));
  const reminder=note('');
@@ -201,6 +203,7 @@ function dashboard(){
 
  const quick=dashboardSection('クイックメニュー','MENU'), menu=E('div',undefined,'dashboard-stack');
  for(const [label,description,icon,destination] of [
+  [quickRegistrationLabel,'馬名だけでも登録できます','active',()=>edit(M.blank(),{quickFrom:'top'})],
   ['全所有馬一覧へ','すべての登録馬を確認','all',()=>home('all')],
   ['スクショ取り込みへ','画像から馬の情報を自動認識','scan','import.html'],
   ['バックアップ・復元へ','育成データを保護','backup',backup],
@@ -208,6 +211,7 @@ function dashboard(){
   const classes='dashboard-card menu-card';
   const entry=typeof destination==='string'?E('a',undefined,classes):B('',destination,classes);
   if(typeof destination==='string')entry.href=destination;
+  if(label===quickRegistrationLabel)entry.setAttribute('aria-label',label);
   const text=E('span');
   text.append(E('strong',label),E('small',description));
   entry.append(SH4Nav.icon(icon),text);
@@ -331,7 +335,8 @@ function versionHistory(){
  const p=panel(), list=E('ul'), full=E('a','GitHubで更新履歴を確認');
  const branch=SH4Release.channel==='development'?'develop':'main';
  full.href=`https://github.com/iscishda0107-creator/sh4-manager/blob/${branch}/CHANGELOG.md`;
- for(const item of ['設定から、バックアップを書き出したうえで登録馬を全削除。',
+ for(const item of ['トップと現役馬一覧から簡易登録。配合元を変更すると世代数を自動計算。',
+  '設定から、バックアップを書き出したうえで登録馬を全削除。',
   '配合元を最大8頭まで登録し、全画面の系統樹で表示。',
   'トップページに厩舎の頭数、最近更新した馬、バックアップ状況を表示。',
   '全画面共通のヘッダーと、トップページに戻る固定ナビゲーションを追加。',
@@ -426,12 +431,12 @@ function review(i,previous,destination=tab){
  let confirmMismatch;
  const proceed=B('内容を確認する',()=>{
   const selected=candidate();
-  if(target===newRecord){edit(M.fromOCR(selected),i,c.要確認||[]);return;}
+  if(target===newRecord){edit(M.fromOCR(selected),{idx:i,warnings:c.要確認||[]});return;}
   const old=horses.find(h=>h.id===target);
   if(!old||proceed.disabled)return;
   const editWarnings=[...(c.要確認||[])];
   if(confirmMismatch)editWarnings.push('登録先の馬を保存前にもう一度確認してください。');
-  edit(M.fromOCR(selected,old),i,editWarnings);
+  edit(M.fromOCR(selected,old),{idx:i,warnings:editWarnings});
  },'primary');
  function renderPreview(){
   preview.replaceChildren();
@@ -474,7 +479,7 @@ function review(i,previous,destination=tab){
  captureView=()=>({choices:[...choices],target,top:window.scrollY});
  restoreScroll(previous?.top);
 }
-function breedingEditor(horse){
+function breedingEditor(horse,onChange){
  const {byId,offspring}=M.breedingGraph(horses);
  const excluded=M.familyFrom(horse.id,id=>offspring.get(id)??[]);
  const choices=horses.filter(source=>M.sourceSexes.includes(source.性別)&&!excluded.has(source.id));
@@ -495,11 +500,15 @@ function breedingEditor(horse){
  const label=E('label','追加する配合元'), select=E('select');
  select.setAttribute('aria-label','追加する配合元');
  label.append(select);
+ function sourcesChanged(){
+  onChange(horse.配合元.map(id=>byId.get(id)));
+  render();
+ }
  const add=B('追加',()=>{
   if(!select.value)return;
   horse.配合元.push(select.value);
   search.value='';
-  render();
+  sourcesChanged();
  });
  select.onchange=()=>{add.disabled=!select.value;};
  function renderOptions(){
@@ -528,7 +537,7 @@ function breedingEditor(horse){
    const name=labels.get(id)??(source?`${source.馬名} ・ ${source.性別}`:'参照先が見つかりません');
    const remove=B('解除',()=>{
     horse.配合元=horse.配合元.filter(value=>value!==id);
-    render();
+    sourcesChanged();
     search.focus();
    });
    remove.setAttribute('aria-label',name+'を解除');
@@ -543,17 +552,36 @@ function breedingEditor(horse){
  render();
  return form;
 }
-function edit(record,idx=null,warnings=[],route){
+function edit(record,{idx=null,warnings=[],route,quickFrom}={}){
  const h=JSON.parse(JSON.stringify(record));
  h.id=h.id||crypto.randomUUID();
  const orig=horses.find(x=>x.id===h.id), isNew=!orig;
- route??={kind:'edit',id:h.id,tab,draft:crypto.randomUUID(),existing:!isNew,ocr:idx!==null};
- startView('edit',h.状態==='殿堂馬'?'hall':'active',isNew?'新規登録':'馬情報編集',route,route.tab);
+ route??={kind:'edit',id:h.id,tab:quickFrom==='top'?'active':tab,draft:crypto.randomUUID(),existing:!isNew,ocr:idx!==null,quickFrom};
+ const quick=Boolean(route.quickFrom);
+ const title=quick?'簡易登録':isNew?'新規登録':'馬情報編集';
+ startView('edit',h.状態==='殿堂馬'?'hall':'active',title,route,route.quickFrom==='top'?'top':route.tab);
  tab=route.tab;
  if(idx!==null&&!editEntries.has(route.draft))editEntries.set(route.draft,{record,source:pending[idx],warnings});
  const p=panel(), feedback=E('p',undefined,'edit-feedback'), inputs=new Map();
  p.classList.add('horse-editor');
  feedback.setAttribute('role','status');
+ const generationHint=E('small','配合元を変更すると再計算します。');
+ generationHint.id='generation-hint';
+ generationHint.setAttribute('role','status');
+ let autoGeneration=false;
+ function updateGeneration(sources){
+  const {value,unknown,outOfRange}=M.offspringGeneration(sources);
+  if(value||autoGeneration){
+   h.世代数=value;
+   inputs.get('世代数').value=value;
+  }
+  autoGeneration=Boolean(value);
+  if(value)generationHint.textContent=unknown?'自動計算（暫定・不明な配合元あり）':'自動計算。手動で修正できます。';
+  else if(outOfRange)generationHint.textContent='計算できる範囲を超えています。';
+  else if(sources.length)generationHint.textContent='配合元の世代は未確認です。';
+  else generationHint.textContent='配合元が未登録です。手動で入力できます。';
+  generationHint.classList.toggle('warn',unknown>0||outOfRange);
+ }
  const report=(text,error=false)=>{
   feedback.textContent=text;
   feedback.classList.toggle('warn',error);
@@ -578,6 +606,11 @@ function edit(record,idx=null,warnings=[],route){
    const options=choices[key]??(M.apt.includes(key)?aptitude:null);
    const row=field(key,h[key],options,value=>{
     h[key]=value;
+    if(key==='世代数'){
+     autoGeneration=false;
+     generationHint.textContent='手入力。配合元を変更すると再計算します。';
+     generationHint.classList.remove('warn');
+    }
     const requiredSex=key==='状態'&&M.sexForState[value];
     if(requiredSex){
      h.性別=requiredSex;
@@ -588,7 +621,12 @@ function edit(record,idx=null,warnings=[],route){
    if(integers.has(key))input.inputMode='numeric';
    if(key==='勝率'||key==='連対率')input.inputMode='decimal';
    inputs.set(key,input);
-   grid.append(row);
+   if(key==='世代数'){
+    input.setAttribute('aria-describedby',generationHint.id);
+    const group=E('div');
+    group.append(row,generationHint);
+    grid.append(group);
+   }else grid.append(row);
    if(key==='脚質'&&window.SH4RunningStyle?.createPicker)grid.append(window.SH4RunningStyle.createPicker(input));
   }
   return grid;
@@ -599,41 +637,44 @@ function edit(record,idx=null,warnings=[],route){
   p.append(group);
   return group;
  }
- const basic=['馬名','状態','性別','世代数','年齢区分','毛色','馬体重','獲得賞金','強さコメント','脚質'];
+ const basic=quick?['馬名','世代数','性別','強さコメント','特性']:
+  ['馬名','状態','性別','世代数','年齢区分','毛色','馬体重','獲得賞金','強さコメント','脚質'];
  p.append(editorFields(basic));
- section('適性・特性',editorFields(['距離',...M.apt,'気性','ベスト馬体重','特性']));
- section('タイトル・戴冠',editorFields(['獲得タイトル','戴冠情報','主な勝鞍']));
+ let race, confirmation;
+ if(!quick){
+  section('適性・特性',editorFields(['距離',...M.apt,'気性','ベスト馬体重','特性']));
+  section('タイトル・戴冠',editorFields(['獲得タイトル','戴冠情報','主な勝鞍']));
 
- const raceFields=editorFields(['出走回数','勝利数','勝率','連対率']);
- const scroll=E('div',undefined,'scroll'),table=E('table'),head=E('tr');
- for(const key of ['グレード',...M.counts])head.append(E('th',key));
- table.append(head);
- for(const row of h.詳細戦績){
-  const tr=E('tr');
-  tr.append(E('td',row.グレード));
-  for(const key of M.counts){
-   const cell=E('td'), input=E('input');
-   input.inputMode='numeric';
-   input.setAttribute('aria-label',row.グレード+' '+key);
-   input.value=row[key];
-   input.oninput=()=>row[key]=input.value;
-   cell.append(input);
-   tr.append(cell);
+  const raceFields=editorFields(['出走回数','勝利数','勝率','連対率']);
+  const scroll=E('div',undefined,'scroll'),table=E('table'),head=E('tr');
+  for(const key of ['グレード',...M.counts])head.append(E('th',key));
+  table.append(head);
+  for(const row of h.詳細戦績){
+   const tr=E('tr');
+   tr.append(E('td',row.グレード));
+   for(const key of M.counts){
+    const cell=E('td'), input=E('input');
+    input.inputMode='numeric';
+    input.setAttribute('aria-label',row.グレード+' '+key);
+    input.value=row[key];
+    input.oninput=()=>row[key]=input.value;
+    cell.append(input);
+    tr.append(cell);
+   }
+   table.append(tr);
   }
-  table.append(tr);
+  scroll.append(table);
+  race=section('戦績',raceFields,E('h3','詳細戦績'),scroll,
+   B('詳細戦績から総合成績を計算',()=>{
+    const total=M.totals(h.詳細戦績);
+    if(!total){report('8グレードすべての数字を入力してください。',true);return;}
+    Object.assign(h,total);
+    for(const [key,value] of Object.entries(total))inputs.get(key).value=value;
+    if(confirmation)confirmation.checked=false;
+    report('計算値を反映しました。保存前に確認してください。');
+   }));
  }
- scroll.append(table);
- let confirmation;
- const race=section('戦績',raceFields,E('h3','詳細戦績'),scroll,
-  B('詳細戦績から総合成績を計算',()=>{
-   const total=M.totals(h.詳細戦績);
-   if(!total){report('8グレードすべての数字を入力してください。',true);return;}
-   Object.assign(h,total);
-   for(const [key,value] of Object.entries(total))inputs.get(key).value=value;
-   if(confirmation)confirmation.checked=false;
-   report('計算値を反映しました。保存前に確認してください。');
-  }));
- const pedigree=section('配合元',breedingEditor(h));
+ const pedigree=section('配合元',breedingEditor(h,updateGeneration));
  pedigree.open=h.配合元.length>0;
  if(isNew)pedigree.append(note('新規登録時は、確認のうえ登録した配合元を殿堂馬に変更します。'));
  if(idx!==null){
@@ -657,7 +698,7 @@ function edit(record,idx=null,warnings=[],route){
    detail(h.id,null,true);
   }catch(e){
    report(e.message,true);
-   if(/^(?:詳細戦績|出走回数|勝利数|勝率|連対率)/.test(e.message))race.open=true;
+   if(race&&/^(?:詳細戦績|出走回数|勝利数|勝率|連対率)/.test(e.message))race.open=true;
    if(/^配合元/.test(e.message))pedigree.open=true;
    for(const [key,input] of inputs){
     if(e.message.startsWith(key)&&input.closest('details'))input.closest('details').open=true;
@@ -672,9 +713,9 @@ function edit(record,idx=null,warnings=[],route){
  unsavedEdit=()=>JSON.stringify(h)!==previous;
  const goBack=()=>{
   if(!canLeaveEdit())return;
-  if(orig)detail(orig.id);else if(idx!==null)review(idx);else home();
+  if(orig)detail(orig.id);else if(idx!==null)review(idx);else if(route.quickFrom==='top')dashboard();else home();
  };
- const backLabel=orig?'所有馬詳細へ':idx!==null?'認識候補へ':listModes[tab].title+'へ';
+ const backLabel=orig?'所有馬詳細へ':idx!==null?'認識候補へ':route.quickFrom==='top'?'トップページへ':listModes[tab].title+'へ';
  root.append(p,parentLinks([backLabel,goBack]));
 }
 function removeHorse(horse,report){
@@ -944,11 +985,12 @@ function renderHistory(route,previous){
   if(route.ocr){
    const entry=editEntries.get(route.draft);
    const index=entry?pending.indexOf(entry.source):-1;
-   if(index>=0)return edit(entry.record,index,entry.warnings,route);
+   if(index>=0)return edit(entry.record,{idx:index,warnings:entry.warnings,route});
    return horse?detail(horse.id,null,false,undefined,destination):home(destination);
   }
   if(route.existing&&!horse)return home(destination);
-  return edit(horse??{...M.blank(),id:route.id},null,[],route);
+  if(route.quickFrom&&horse)return detail(horse.id,null,false,undefined,destination);
+  return edit(horse??{...M.blank(),id:route.id},{route});
  }
  default:{
   const requested=location.hash.slice(1);

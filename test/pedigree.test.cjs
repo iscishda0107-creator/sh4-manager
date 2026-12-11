@@ -7,6 +7,39 @@ const { batchSizes, makeBatch } = require('../site/sample-horses.js');
 const make = (id, 性別='', 配合元=[], 馬名=id) => ({...M.blank(), id, 馬名, 性別, 配合元});
 const validate = horses => M.checkBackup({schema:2,horses});
 
+test('offspring generation uses the maximum across all known breeding sources', () => {
+ for(const [values,value,unknown] of [
+  [['10','10'],'11',0],
+  [['10','15'],'16',0],
+  [['15','18','20'],'21',0],
+  [['12','16'],'17',0],
+  [['9','20','10','15','18','19','14','16'],'21',0],
+  [['','15','','12'],'16',2],
+  [['',''],'',2],
+  [[],'',0],
+ ]){
+  const sources=values.map((世代数,index)=>({...make(String(index),index<4?'牡':'牝'),世代数}));
+  assert.deepEqual(M.offspringGeneration(sources),{value,unknown,outOfRange:false});
+ }
+ assert.deepEqual(M.offspringGeneration([{世代数:String(Number.MAX_SAFE_INTEGER)}]),
+  {value:'',unknown:0,outOfRange:true});
+});
+
+test('minimal records remain compatible with editing, OCR and backup without cascading generation changes', () => {
+ const source={...make('source','牡'),世代数:'15'};
+ const foal={...make('foal','',['source']),世代数:M.offspringGeneration([source]).value};
+ const saved=M.save([source],foal,{retireSources:true});
+ assert.equal(saved[0].状態,'殿堂馬');
+ for(const key of ['獲得賞金','芝','獲得タイトル','出走回数'])assert.equal(saved[1][key],'');
+ const edited=M.fromOCR({馬名:'foal',情報:{獲得賞金:'1200',芝:'A',配合元:[]}},saved[1]);
+ const updated=M.save(M.save(saved,edited),{...saved[0],世代数:'20'});
+ const restored=validate(updated).find(horse=>horse.id==='foal');
+ assert.equal(restored.世代数,'16');
+ assert.equal(restored.獲得賞金,'1200');
+ assert.equal(restored.芝,'A');
+ assert.deepEqual(restored.配合元,['source']);
+});
+
 test('registered sources may be empty, partial, same sex, mixed or up to four of each', () => {
  const sources=['牡','牝'].flatMap((sex,n)=>Array.from({length:4},(_,i)=>make(`${n}-${i}`,sex)));
  const ids=sources.map(source=>source.id);
