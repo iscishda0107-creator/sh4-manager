@@ -123,9 +123,9 @@ test('quick intake updates only the allowed OCR fields and keeps omitted manual 
 test('quick intake binds explicit retirement approval to the chosen breeding sources',()=>{
  const basic={馬名:'新規試験馬',取り込み区分:'quick',情報:{状態:'現役馬',性別:'牡'}};
  const state={quick:{sources:[parent.id],strength:'潜在・下'}};
- assert.throws(()=>I.register(basic,state,horses,'receipt'),/殿堂馬へ変更/);
+ assert.throws(()=>I.register(basic,state,[parent],'receipt'),/殿堂馬へ変更/);
  state.quick.retireApproval=I.sourceSignature(state.quick.sources);
- const result=I.register(basic,state,horses,'receipt');
+ const result=I.register(basic,state,[parent],'receipt');
  assert.equal(result.horses.find(horse=>horse.id===parent.id).状態,'殿堂馬');
  const offspring=result.horses.find(horse=>horse.id===result.id);
  assert.equal(offspring.強さコメント,'潜在・下');
@@ -156,4 +156,26 @@ test('a manual generation can override a calculation without erasing its source 
  assert.equal(I.editState(basic,state).情報.世代数,'15');
  assert.deepEqual(state.quick.generation,{value:'19',unknown:1,outOfRange:false});
  assert.equal(basic.情報.世代数,'12');
+});
+
+test('a quick active candidate does not update or need verification for past namesakes',()=>{
+ const basic={馬名:'同名試験馬',取り込み区分:'quick',情報:{状態:'現役馬',性別:'牡',世代数:'12'}};
+ const past=[
+  horse('sire','同名 試験馬',{状態:'種牡馬',性別:'牡'}),
+  horse('dam',basic.馬名,{状態:'繁殖牝馬',性別:'牝'}),
+  horse('hall',basic.馬名,{状態:'殿堂馬',性別:'牡'}),
+ ];
+ const manual={target:I.existingHorse('hall'),quick:{values:{状態:'現役馬'}}};
+ for(const state of [{},manual]){
+  const choice=I.destination(basic,state,past);
+  assert.equal(choice.target,I.newHorse);
+  assert.equal(choice.verification,null);
+  const saved=I.register(basic,state,past,'receipt');
+  assert.deepEqual(saved.horses.slice(0,-1),past);
+  assert.equal(saved.horses.at(-1).状態,'現役馬');
+ }
+ assert.equal(I.destination(basic,{},[...past,target]).target,'');
+ assert.equal(I.destination(basic,{},past,true).target,'');
+ assert.equal(I.destination({...basic,取り込み区分:undefined},{},past).target,'');
+ assert.equal(I.destination({...basic,情報:{...basic.情報,状態:''}},{},past).target,'');
 });

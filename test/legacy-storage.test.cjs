@@ -61,7 +61,7 @@ test('the development channel uses its own saved horses, draft and backup keys',
   vm.runInContext(release,preview);
   vm.runInContext(model,preview);
   assert.equal(preview.SH4Release.allowed,true);
-  assert.deepEqual({...preview.SH4.storageKeys},{horses:'sh4-dev-manager-v2',legacyHorses:'sh4-dev-manager-v1',draft:'sh4-dev-import-draft-v1',backupDate:'sh4-dev-last-backup-v1',backupSnapshot:'sh4-dev-backup-snapshot-v1'});
+  assert.deepEqual({...preview.SH4.storageKeys},{horses:'sh4-dev-manager-v2',legacyHorses:'sh4-dev-manager-v1',breedingRecovery:'sh4-dev-breeding-recovery-v1',draft:'sh4-dev-import-draft-v1',backupDate:'sh4-dev-last-backup-v1',backupSnapshot:'sh4-dev-backup-snapshot-v1'});
   const origin='https://iscishda0107-creator.github.io';
   const deployedPreview=vm.createContext({location:{origin,pathname:'/sh4-manager-dev/index.html'}});
   vm.runInContext(release,deployedPreview);

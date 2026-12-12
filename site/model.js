@@ -219,7 +219,15 @@ function validateHorse(horse){
  if(horse.出走回数!==''&&horse.勝利数!==''&&+horse.勝利数>+horse.出走回数)
   throw Error('勝利数が出走回数を超えています');
 }
-function save(all,h,{retireSources=false}={}){
+function breedingUsage(horses,recorded=[]){
+ return new Set([...recorded,...horses.flatMap(horse=>horse.配合元)]);
+}
+function usageList(value=[]){
+ if(!Array.isArray(value)||value.some(id=>typeof id!=='string'||!id))
+  throw Error('配合元の使用済み記録を確認できません');
+ return [...new Set(value)].sort();
+}
+function save(all,h,{retireSources=false,usedSources=[]}={}){
  validateHorse(h);
  const old=all.find(horse=>horse.id===h.id);
  if(old?.状態==='殿堂馬'&&h.状態!=='殿堂馬')throw Error('殿堂馬を現役に戻すことはできません');
@@ -229,11 +237,19 @@ function save(all,h,{retireSources=false}={}){
    ?{...horse,状態:'殿堂馬',updatedAt:now}:horse);
  next.push({...clone(h),createdAt:old?.createdAt||now,updatedAt:now});
  checkRelations(next);
+ const used=breedingUsage(all,usedSources), previous=new Set(old?.配合元??[]);
+ for(const id of h.配合元){
+  if(used.has(id)&&!previous.has(id)){
+   const source=all.find(horse=>horse.id===id);
+   throw Error('配合元「'+(source?.馬名??id)+'」は使用済みです。別の馬を選んでください。');
+  }
+ }
  return next;
 }
 function checkBackup(obj){
  if(![1,schema].includes(obj?.schema)||!Array.isArray(obj.horses)||obj.horses.length>10000)
   throw Error('対応するバックアップではありません');
+ usageList(obj.usedSources);
  const legacy=obj.schema===1;
  const records=obj.horses.map(horse=>{
   if(!horse||typeof horse.id!=='string'||!horse.id||!Array.isArray(horse.詳細戦績)||horse.詳細戦績.length!==8)
@@ -267,7 +283,7 @@ function checkBackup(obj){
 }
 const storagePrefix=root.SH4Release?.channel==='development'?'sh4-dev-':'sh4-';
 const storageKeys={horses:storagePrefix+'manager-v2',legacyHorses:storagePrefix+'manager-v1',
- draft:storagePrefix+'import-draft-v1',backupDate:storagePrefix+'last-backup-v1',backupSnapshot:storagePrefix+'backup-snapshot-v1'};
+ breedingRecovery:storagePrefix+'breeding-recovery-v1',draft:storagePrefix+'import-draft-v1',backupDate:storagePrefix+'last-backup-v1',backupSnapshot:storagePrefix+'backup-snapshot-v1'};
 function legacyRecords(storage){
  return [['me','自分'],['sister','妹']].flatMap(([id,label])=>{
   const key=storageKeys.legacyHorses+':'+id,raw=storage.getItem(key);
@@ -300,7 +316,8 @@ async function readHorseStorage(storage){
   throw Error('新形式の保存データを確認できません');
  const horses=saved?checkBackup(saved):legacyRaw===null?[]:checkBackup(JSON.parse(legacyRaw));
  const receipts=Array.isArray(saved?.importReceipts)?saved.importReceipts.filter(value=>typeof value==='string'):[];
- return {raw,legacyRaw,legacyDigest,horses,receipts,conflict:saved!==null&&saved.legacyDigest!==legacyDigest};
+ const usedSources=[...breedingUsage(horses,recordedBreedingUsage(storage,saved??(legacyRaw===null?null:JSON.parse(legacyRaw))))].sort();
+ return {raw,legacyRaw,legacyDigest,horses,receipts,usedSources,conflict:saved!==null&&saved.legacyDigest!==legacyDigest};
 }
 function assertHorseStorage(storage,snapshot,acceptLegacyChange=false){
  if(!snapshot)throw Error('保存データを読み込めないため上書き禁止');
@@ -308,16 +325,51 @@ function assertHorseStorage(storage,snapshot,acceptLegacyChange=false){
   throw Error('別の画面で保存データが更新されました。最新のデータを読み直してください。');
  if(snapshot.conflict&&!acceptLegacyChange)throw Error('「バックアップ・復元」で旧版の変更を確認してください。');
 }
-function writeHorseStorage(storage,snapshot,horses,{acceptLegacyChange=false,receipts=[]}={}){
+function recordedBreedingUsage(storage,saved){
+ if(saved?.usedSources!==undefined)return usageList(saved.usedSources);
+ const recovery=JSON.parse(storage.getItem(storageKeys.breedingRecovery)??'null');
+ return usageList(recovery?.committed);
+}
+function breedingBackup(storage,raw){
+ const saved=raw===null?null:JSON.parse(raw);
+ const horses=saved?checkBackup(saved):[];
+ const usedSources=[...breedingUsage(horses,recordedBreedingUsage(storage,saved))].sort();
+ return {schema,horses,...(usedSources.length?{usedSources}:{})};
+}
+function withHorseStorageLock(callback){
+ return root.navigator?.locks?.request(storageKeys.horses,callback)??callback();
+}
+function writeHorseStorage(storage,snapshot,horses,{acceptLegacyChange=false,receipts=[],restoredUsage=[],releaseSource}={}){
  checkBackup({schema,horses});
  assertHorseStorage(storage,snapshot,acceptLegacyChange);
  const allReceipts=[...new Set([...snapshot.receipts,...receipts])].slice(-10000);
+ const previousUsage=snapshot.usedSources??[];
+ const used=breedingUsage(horses,[...previousUsage,...usageList(restoredUsage)]);
+ if(releaseSource){
+  if(!used.has(releaseSource)||!horses.some(horse=>horse.id===releaseSource))
+   throw Error('訂正する配合元の使用済み記録が見つかりません');
+  if(horses.some(horse=>horse.配合元.includes(releaseSource)))
+   throw Error('現存する産駒が参照しているため、使用済み記録を解除できません');
+  used.delete(releaseSource);
+ }
+ const usedSources=[...used].sort();
  const data={schema,horses,legacyDigest:snapshot.legacyDigest};
- // The receipt is committed with the horses, so an interrupted import can recover its registration state.
+ // Receipts and usage are committed with the horses in a single write.
  if(allReceipts.length)data.importReceipts=allReceipts;
+ const keepRecovery=Boolean(usedSources.length||previousUsage.length||storage.getItem(storageKeys.breedingRecovery));
+ if(keepRecovery){
+  data.usedSources=usedSources;
+  // Reserve space for the rollback copy while retaining the prior committed set.
+  // Until the main record succeeds, only committed is used by a returning older install.
+  storage.setItem(storageKeys.breedingRecovery,JSON.stringify({committed:previousUsage,pending:usedSources}));
+ }
  const raw=JSON.stringify(data);
  storage.setItem(storageKeys.horses,raw);
- return {...snapshot,raw,horses,receipts:allReceipts,conflict:false};
+ if(keepRecovery){
+  try{storage.setItem(storageKeys.breedingRecovery,JSON.stringify({committed:usedSources}));}
+  catch{/* The authoritative copy is already committed with the horses. */}
+ }
+ return {...snapshot,raw,horses,receipts:allReceipts,usedSources,conflict:false};
 }
-const api={schema,sourceLimit,sourceSexes,sexForState,offspringGeneration,breedingGraph,familyFrom,grades,apt,states,strength,counts,fields,blank,fromOCR,ocrRunningStyle,ocrIdentityDifferences,ocrChanges,ocrDestinations,ocrGroups,combineOcrSources,chooseOcrValues,totals,save,checkBackup,storageKeys,legacyRecords,legacySelection,copyLegacyRecords,snapshotDigest,readHorseStorage,assertHorseStorage,writeHorseStorage};if(typeof module!=='undefined')module.exports=api;else root.SH4=api;
+const api={schema,sourceLimit,sourceSexes,sexForState,offspringGeneration,breedingUsage,breedingGraph,familyFrom,grades,apt,states,strength,counts,fields,blank,fromOCR,ocrRunningStyle,ocrIdentityDifferences,ocrChanges,ocrDestinations,ocrGroups,combineOcrSources,chooseOcrValues,totals,save,checkBackup,storageKeys,legacyRecords,legacySelection,copyLegacyRecords,snapshotDigest,readHorseStorage,assertHorseStorage,writeHorseStorage,breedingBackup,withHorseStorageLock};if(typeof module!=='undefined')module.exports=api;else root.SH4=api;
 })(globalThis);

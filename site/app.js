@@ -87,8 +87,9 @@ async function load(){
 function assertStorageUnchanged(acceptLegacyChange=false){
  M.assertHorseStorage(localStorage,storageSnapshot,acceptLegacyChange);
 }
-function persist(next,acceptLegacyChange=false){
- useStorage(M.writeHorseStorage(localStorage,storageSnapshot,next,{acceptLegacyChange}));
+async function persist(next,acceptLegacyChange=false,options={}){
+ const snapshot=storageSnapshot;
+ await M.withHorseStorageLock(()=>useStorage(M.writeHorseStorage(localStorage,snapshot,next,{acceptLegacyChange,...options})));
 }
 function takePending(){try{pendingRaw=sessionStorage.getItem(keys.draft);pending=JSON.parse(pendingRaw||'[]');if(!Array.isArray(pending))pending=[];}catch{pending=[];}}
 function savePending(){try{const raw=JSON.stringify(pending);sessionStorage.setItem(keys.draft,raw);pendingRaw=raw;}catch{say('認識候補の一時保存に失敗しました',true);}}
@@ -259,12 +260,12 @@ function sampleSettings(){
  size.lastElementChild.setAttribute('aria-label','追加する頭数');
  p.append(note('既存の馬を残したまま、複数世代のサンプル馬を追加します。基準馬には8頭の配合元と複数の産駒があります。'),
   size,
-  B('選んだ頭数を追加',()=>{
+  B('選んだ頭数を追加',async()=>{
    say('');
    try{
     assertStorageUnchanged();
     const batch=samples.makeBatch(count,crypto.randomUUID(),new Date().toISOString());
-    persist([...horses,...batch.horses]);
+    await persist([...horses,...batch.horses]);
     const showReference=()=>detail(batch.reference.id);
     result.replaceChildren(E('p',`${count}頭を追加しました。登録馬は合計${horses.length}頭です。`),
      B('追加した基準馬の系統樹を開く',()=>tree(batch.reference.id)),
@@ -290,10 +291,10 @@ function resetSettings(){
   check.disabled=true;
   const label=E('label','バックアップの保存先を確認しました','inline-check');
   label.prepend(check);
-  const remove=B(`${count}頭を全削除する`,()=>{
+  const remove=B(`${count}頭を全削除する`,async()=>{
    if(!check.checked)return;
    try{
-    persist([]);
+    await persist([]);
     treeViews.clear();
     resetSettings();
     say(`登録馬${count}頭を削除しました。`);
@@ -322,7 +323,9 @@ function versionHistory(){
  const p=panel(), list=E('ul'), full=E('a','GitHubで更新履歴を確認');
  const branch=SH4Release.channel==='development'?'develop':'main';
  full.href=`https://github.com/iscishda0107-creator/sh4-manager/blob/${branch}/CHANGELOG.md`;
- for(const item of ['トップと現役馬一覧から簡易登録。配合元を変更すると世代数を自動計算。',
+ for(const item of ['簡易取り込みの追加。モード切り替えや移動時は未登録データの破棄を確認。',
+  '配合元の使用済み記録を保存し、別の産駒への再使用を防止。',
+  'トップと現役馬一覧から簡易登録。配合元を変更すると世代数を自動計算。',
   '設定から、バックアップを書き出したうえで登録馬を全削除。',
   '配合元を最大8頭まで登録し、全画面の系統樹で表示。',
   'トップページに厩舎の頭数、最近更新した馬、バックアップ状況を表示。',
@@ -358,10 +361,10 @@ function horseState(state){
  chip.dataset.state=state||'';
  return chip;
 }
-function addDemoHorses(){
+async function addDemoHorses(){
  if(!samples||horses.length||!confirm('開発版に確認用のサンプル馬3頭を登録しますか？'))return;
  const returnTo=view==='top'?dashboard:()=>home();
- try{persist(samples.makeDemo(new Date().toISOString()));returnTo();say('開発版にサンプル馬を登録しました。');}catch(error){say(error.message,true);}
+ try{await persist(samples.makeDemo(new Date().toISOString()));returnTo();say('開発版にサンプル馬を登録しました。');}catch(error){say(error.message,true);}
 }
 function review(i,previous,destination=tab){
  const c=pending[i];
@@ -586,7 +589,7 @@ function edit(record,{idx=null,warnings=[],route,quickFrom}={}){
     report('計算値を反映しました。保存前に確認してください。');
    }));
  }
- const sources=SH4BreedingEditor.create(horses,h,updateGeneration);
+ const sources=SH4BreedingEditor.create(horses,h,updateGeneration,storageSnapshot?.usedSources);
  const pedigree=quick?E('section',undefined,'edit-section edit-section-open'):section('配合元',sources);
  if(quick){
   pedigree.append(E('h2','配合元','edit-section-title'),sources);
@@ -601,14 +604,14 @@ function edit(record,{idx=null,warnings=[],route,quickFrom}={}){
   p.append(label);
  }
  const actions=E('div',undefined,'row edit-actions');
- actions.append(B('保存',()=>{
+ actions.append(B('保存',async()=>{
   try{
    if(confirmation&&!confirmation.checked)throw Error('確認欄にチェックしてください');
    if(isNew&&horses.some(x=>x.馬名===h.馬名)&&!confirm('同名馬がいます。別の馬として新規登録しますか？'))return;
    const retire=isNew&&h.配合元.length>0;
    if(retire&&horses.some(x=>h.配合元.includes(x.id)&&x.状態!=='殿堂馬')&&
       !confirm('指定した配合元を殿堂馬に変更して保存しますか？'))return;
-   persist(M.save(horses,h,{retireSources:retire}));
+   await persist(M.save(horses,h,{retireSources:retire,usedSources:storageSnapshot?.usedSources}));
    if(idx!==null){pending.splice(idx,1);savePending();}
    say('保存しました');
    detail(h.id,null,true);
@@ -634,11 +637,11 @@ function edit(record,{idx=null,warnings=[],route,quickFrom}={}){
  const backLabel=orig?'所有馬詳細へ':idx!==null?'認識候補へ':route.quickFrom==='top'?'トップページへ':listModes[tab].title+'へ';
  root.append(p,parentLinks([backLabel,goBack]));
 }
-function removeHorse(horse,report){
+async function removeHorse(horse,report){
  try{
   if(horses.some(item=>item.配合元.includes(horse.id)))throw Error('産駒の配合元として登録されているため削除できません');
   if(confirm(horse.馬名+'を削除しますか？')){
-   persist(horses.filter(item=>item.id!==horse.id));
+   await persist(horses.filter(item=>item.id!==horse.id));
    home();
    say('削除しました');
   }
@@ -786,6 +789,22 @@ function detail(id,backToTree=null,recentlySaved=false,previous,destination=tab)
  if(backToTree)actions.append(B('元の系統樹へ',()=>tree(backToTree.id,backToTree.origin)));
  if(recentlySaved)actions.append(B('バックアップを開く',backup));
  profile.append(actions);
+ if(storageSnapshot?.usedSources.includes(id)){
+  const usage=E('div',undefined,'row detail-actions');
+  if(horses.some(item=>item.配合元.includes(id))){
+   usage.append(note('配合元として使用済みです。訂正するには、先に産駒の配合元から解除してください。'));
+  }else{
+   usage.append(note('配合元として使用済みです。'),B('配合元の使用済み記録を訂正',async()=>{
+    if(!confirm(`「${horse.馬名}」の使用済み記録を訂正し、再び配合元として選べるようにしますか？`))return;
+    try{
+     await persist(horses,false,{releaseSource:id});
+     detail(id,backToTree,recentlySaved,captureView(),destination);
+     say('配合元の使用済み記録を訂正しました。');
+    }catch(error){say(error.message,true);}
+   }));
+  }
+  profile.append(usage);
+ }
  const tabs=E('div',undefined,'tabs detail-tabs'),content=E('div');
  tabs.setAttribute('role','group');
  tabs.setAttribute('aria-label','所有馬詳細の表示項目');
@@ -873,9 +892,9 @@ function showMigration(destination='top'){
   p.append(row);
  }
  if(migration.every(source=>source.count===null)){
-  p.append(B('新しいデータで始める',()=>{
+  p.append(B('新しいデータで始める',async()=>{
    if(!confirm('旧版のデータを残したまま、空のデータで始めますか？'))return;
-   try{persist([]);migration=null;returnTo();}
+   try{await persist([]);migration=null;returnTo();}
    catch(e){say('保存失敗：'+e.message,true);}
   }));
  }
@@ -985,9 +1004,9 @@ async function refreshBackupReminder(){
  }catch{show(unverified);}
 }
 function backupFile(raw,name='SH4_backup',keepLegacyFormat=false){
- const records=raw===null?[]:M.checkBackup(JSON.parse(raw));
+ if(keepLegacyFormat)M.checkBackup(JSON.parse(raw));
  const stamp=new Date().toISOString().slice(0,19).replace(/:/g,'-')+'Z';
- const content=keepLegacyFormat?raw:JSON.stringify({schema:M.schema,horses:records},null,2);
+ const content=keepLegacyFormat?raw:JSON.stringify(M.breedingBackup(localStorage,raw),null,2);
  return new File([content],
   `${name}_${stamp}.json`,{type:'application/json'});
 }
@@ -1093,13 +1112,13 @@ function backup(){
  }
  if(storageConflict){
   p.append(E('p','旧版での変更と新形式のデータは両方残っています。必要に応じて、それぞれのJSONを書き出してください。','warn'),
-   B('新形式のデータで続ける',()=>{
+   B('新形式のデータで続ける',async()=>{
     if(!confirm('新形式のデータで作業を再開しますか？ 旧形式のデータは残ります。'))return;
-    try{persist(horses,true);backup();say('新形式のデータで作業を再開しました。');}
+    try{await persist(horses,true);backup();say('新形式のデータで作業を再開しました。');}
     catch(e){say(e.message,true);}
    }));
  }
- p.append(E('h3','復元'),note('旧形式と新形式のJSONに対応しています。選択したファイルの内容を確認してから復元してください。'));
+ p.append(E('h3','復元'),note('旧形式と新形式のJSONに対応しています。現在の配合元の使用済み記録も引き継ぎます。'));
  const inp=E('input');
  const preview=E('div',undefined,'restore-preview');
  preview.hidden=true;
@@ -1114,16 +1133,17 @@ function backup(){
   if(!file)return;
   say('');
   try{
-   const next=M.checkBackup(JSON.parse(await file.text()));
+   const payload=JSON.parse(await file.text());
+   const next=M.checkBackup(payload);
    if(!inp.isConnected||inp.files[0]!==file)return;
    assertStorageUnchanged();
    const title=E('h4','復元内容を確認');
    title.tabIndex=-1;
    const actions=E('div',undefined,'row');
    if(horses.length)actions.append(B('現在のデータを書き出す',downloadCurrent));
-   actions.append(B('全データを置き換えて復元',()=>{
+   actions.append(B('全データを置き換えて復元',async()=>{
     try{
-     persist(next);
+     await persist(next,false,{restoredUsage:payload.usedSources});
      migration=null;
      treeViews.clear();
      say('復元しました');

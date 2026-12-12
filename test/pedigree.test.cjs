@@ -141,3 +141,63 @@ test('each sample size has a connected multigeneration graph and distinct IDs ac
  }
  assert.throws(()=>makeBatch(999,'invalid',now),/頭数/);
 });
+
+const usageFixture=()=>new class {
+ values=new Map();
+ getItem(key){return this.values.get(key)??null;}
+ setItem(key,value){this.values.set(key,value);}
+};
+
+test('source usage follows stable IDs, preserves historical duplicates, and requires explicit correction',async()=>{
+ const storage=usageFixture();
+ const source=make('source','牡',[],'同名馬'), namesake=make('namesake','牡',[],'同名馬');
+ const first=make('first','牝',['source']), second=make('second','牡',['source']);
+ const initial=[source,namesake,first,second];
+ const legacy=JSON.stringify({schema:1,horses:initial.map(({配合元,...record})=>({...record,父:配合元[0]??''}))});
+ storage.setItem(M.storageKeys.legacyHorses,legacy);
+ const migrated=await M.readHorseStorage(storage);
+ assert.deepEqual(migrated.usedSources,['source']);
+ assert.deepEqual(migrated.horses,initial);
+ assert.deepEqual(M.save(initial,{...first,世代数:'10'}).at(-1).配合元,['source']);
+ assert.throws(()=>M.save(initial,make('third','牡',['source'])),/使用済み/);
+ assert.doesNotThrow(()=>M.save(initial,make('third','牡',['namesake'])));
+ assert.throws(()=>M.writeHorseStorage(storage,migrated,initial,{releaseSource:'source'}),/現存する産駒/);
+ assert.equal(storage.getItem(M.storageKeys.horses),null);
+ const detached=M.save(initial,{...first,配合元:[]}).filter(horse=>horse.id!==second.id);
+ let saved=M.writeHorseStorage(storage,migrated,detached);
+ assert.equal(storage.getItem(M.storageKeys.legacyHorses),legacy);
+ assert.throws(()=>M.writeHorseStorage(storage,migrated,initial),/別の画面/);
+ const backup=M.breedingBackup(storage,saved.raw);
+ assert.deepEqual(backup.usedSources,['source']);
+ assert.deepEqual(backup.horses,saved.horses);
+ const older=JSON.parse(saved.raw);
+ delete older.usedSources;
+ storage.setItem(M.storageKeys.horses,JSON.stringify(older));
+ saved=await M.readHorseStorage(storage);
+ assert.deepEqual(saved.usedSources,['source']);
+ const fresh=usageFixture(), blank=await M.readHorseStorage(fresh);
+ const restored=M.writeHorseStorage(fresh,blank,M.checkBackup(backup),{restoredUsage:backup.usedSources});
+ assert.throws(()=>M.save(restored.horses,make('third','牡',['source']),{usedSources:restored.usedSources}),/使用済み/);
+ const corrected=M.writeHorseStorage(storage,saved,saved.horses,{releaseSource:'source'});
+ assert.deepEqual(corrected.usedSources,[]);
+ assert.doesNotThrow(()=>M.save(corrected.horses,make('third','牡',['source']),{usedSources:corrected.usedSources}));
+});
+
+test('failure after preparing rollback metadata does not use up the source or save the offspring',async()=>{
+ const storage=usageFixture();
+ const source=make('source','牡'), first=make('first','牝',[source.id]);
+ const initial=M.writeHorseStorage(storage,await M.readHorseStorage(storage),[source]);
+ const set=storage.setItem.bind(storage);
+ storage.setItem=(key,value)=>{
+  if(key===M.storageKeys.horses)throw Error('quota');
+  set(key,value);
+ };
+ assert.throws(()=>M.writeHorseStorage(storage,initial,M.save(initial.horses,first)),/quota/);
+ const reopened=await M.readHorseStorage(storage);
+ assert.equal(reopened.raw,initial.raw);
+ assert.deepEqual(reopened.usedSources,[]);
+ assert.deepEqual(reopened.horses,initial.horses);
+ storage.setItem=set;
+ const committed=M.writeHorseStorage(storage,reopened,M.save(reopened.horses,first));
+ assert.deepEqual(committed.usedSources,[source.id]);
+});

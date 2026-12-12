@@ -13,10 +13,11 @@ const B=(text,fn)=>{
  button.onclick=fn;
  return button;
 };
-function create(horses,horse,onChange){
+function create(horses,horse,onChange,usedSources=[]){
  const {byId,offspring}=M.breedingGraph(horses);
  const excluded=M.familyFrom(horse.id,id=>offspring.get(id)??[]);
- const choices=horses.filter(source=>M.sourceSexes.includes(source.性別)&&!excluded.has(source.id));
+ const usedIds=M.breedingUsage(horses,usedSources);
+ const choices=horses.filter(source=>M.sourceSexes.includes(source.性別)&&!excluded.has(source.id)&&!usedIds.has(source.id));
  choices.sort((a,b)=>a.馬名.localeCompare(b.馬名,'ja')||a.id.localeCompare(b.id));
  const nameTotals=new Map(), nameOrdinals=new Map();
  for(const source of choices)nameTotals.set(source.馬名,(nameTotals.get(source.馬名)??0)+1);

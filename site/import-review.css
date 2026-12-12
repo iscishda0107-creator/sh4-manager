@@ -102,3 +102,17 @@ html.import-review-active{scroll-padding-bottom:calc(var(--review-bottom,60px) +
 .quick-generation:empty{display:none}
 #import-switch svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:#a9cced}
 #quick-import-mode svg{color:#f1cb79}
+
+#discard-import {
+ width:min(calc(100% - 32px),420px);
+ max-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 32px);
+ padding:18px;
+ color:#f0f4f7;
+ background:#172638;
+ border:1px solid #516983;
+ border-radius:12px;
+}
+#discard-import::backdrop {background:rgb(6 12 23 / .76)}
+#discard-counts {margin:8px 0 12px;padding-inline-start:24px;color:#ffcf85}
+.discard-actions {justify-content:flex-end;margin-bottom:0}
+#discard-accept {color:#fff3ef;background:#713e3c;border-color:#bd7873}

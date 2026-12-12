@@ -31,8 +31,14 @@
  }
 
  function destination(candidate,state,horses,hasSameCandidate=false){
-  const {matches,others,sameName}=model.ocrDestinations(candidate,horses);
-  const target=state.target??(sameName.length||hasSameCandidate?'':newHorse);
+  const activeQuick=candidate.取り込み区分==='quick'&&candidate.情報.状態==='現役馬';
+  const name=String(candidate.馬名??'').normalize('NFKC').replace(/\s+/g,'');
+  const isPastNamesake=horse=>activeQuick&&['種牡馬','繁殖牝馬','殿堂馬'].includes(horse.状態)&&
+   horse.馬名.normalize('NFKC').replace(/\s+/g,'')===name;
+  const {matches,others,sameName}=model.ocrDestinations(candidate,activeQuick?horses.filter(horse=>!isPastNamesake(horse)):horses);
+  const superseded=activeQuick&&state.target?.startsWith('horse:')&&
+   horses.some(horse=>existingHorse(horse.id)===state.target&&isPastNamesake(horse));
+  const target=(superseded?undefined:state.target)??(sameName.length||hasSameCandidate?'':newHorse);
   const previous=target.startsWith('horse:')?horses.find(horse=>existingHorse(horse.id)===target):undefined;
   const differences=previous?model.ocrIdentityDifferences(candidate,previous):[];
   if(previous&&candidate.情報.状態&&candidate.情報.状態!==previous.状態&&!differences.includes('状態'))differences.push('状態');
@@ -43,7 +49,7 @@
   return {target,previous,matches,others,differences,verification};
  }
 
- function register(candidate,state,horses,receipt,hasSameCandidate){
+ function register(candidate,state,horses,receipt,hasSameCandidate,usedSources=[]){
   const choice=destination(candidate,state,horses,hasSameCandidate);
   if(!choice.target)throw Error('新規登録か更新先の馬を選んでください。');
   if(choice.target!==newHorse&&!choice.previous)throw Error('選んだ登録先が見つかりません。登録先を選び直してください。');
@@ -66,7 +72,7 @@
      throw Error('配合元を殿堂馬へ変更することを確認してください。');
    }
   }
-  return {horses:model.save(horses,record,{retireSources}),id:record.id};
+  return {horses:model.save(horses,record,{retireSources,usedSources}),id:record.id};
  }
 
  function sourceSignature(ids){return JSON.stringify([...ids].sort());}
@@ -96,9 +102,7 @@
   storage.setItem(key,JSON.stringify({results:restorable,forms:[...forms]}));
  }
 
- function withImportLock(callback){
-  return root.navigator?.locks?.request(model.storageKeys.horses,callback)??callback();
- }
+ const withImportLock=model.withHorseStorageLock;
 
  const api={newHorse,existingHorse,choiceIndex,editState,destination,register,sourceSignature,readDraft,writeDraft,withImportLock};
  if(typeof module!=='undefined')module.exports=api;
