@@ -251,7 +251,7 @@
 | 回答待ちによる開発への影響 | 簡易取り込みの正式配信を保留する。 |
 | ステータス | 回答待ち |
 | ユーザーの回答 | 簡易取り込みの仕様・デザインと開発版への実装・配信を承認。Ver.1.3.0-dev.1の実機評価を受け、引き継ぎ SH4-HO-20261212-01 の修正と開発版配信を承認。正式公開は修正版を確認して別途判断する。 |
-| 対応結果 | [開発版 Ver.1.3.0-dev.2](https://iscishda0107-creator.github.io/sh4-manager-dev/import.html?mode=quick) · [開発・検証記録](development.md#簡易取り込みの実機指摘への対応ver130-dev2) |
+| 対応結果 | 修正版の配信後検証は成功。実機確認と正式公開の判断を待つ。 [開発版 Ver.1.3.0-dev.2](https://iscishda0107-creator.github.io/sh4-manager-dev/import.html?mode=quick) · [開発・検証記録](development.md#簡易取り込みの実機指摘への対応ver130-dev2) |
 
 | 選択肢 | メリット | デメリット |
 | --- | --- | --- |
