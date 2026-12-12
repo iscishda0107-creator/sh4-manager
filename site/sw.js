@@ -4,12 +4,12 @@ const scope = new URL(self.registration.scope);
 const development=self.SH4Release.channel==='development';
 const prefix=development?`sh4-dev-shell:${scope.pathname}:`:'sh4-shell-';
 // A worker waiting to activate must not replace the active release's offline files.
-const CACHE=`${prefix}v33:${self.SH4Release.version}`;
+const CACHE=`${prefix}v34:${self.SH4Release.version}`;
 const index = new URL('index.html', scope);
 const about = new URL('about.html', scope);
 const shell = new Set([index.href, about.href, ...[
   'app.js?v=32', 'navigation.js?v=4', 'navigation.css?v=3', 'release.js?v=18', 'model.js?v=12', 'titles.js?v=1', 'theme.css?v=5', 'running-style.js?v=5', 'manifest.webmanifest', 'icon.svg', 'brand-horse.svg', 'dashboard.css?v=2',
-  'pedigree-layout.js?v=5', 'pedigree-viewer.js?v=4', 'pedigree.css?v=4', 'breeding-editor.js?v=2', 'breeding.css?v=1', 'view-history.js?v=1',
+  'pedigree-layout.js?v=5', 'pedigree-viewer.js?v=5', 'pedigree.css?v=4', 'breeding-editor.js?v=2', 'breeding.css?v=1', 'view-history.js?v=1',
   ...(development?['sample-horses.js?v=3']:[]),
 ].map(path => new URL(path, scope).href)]);
 
