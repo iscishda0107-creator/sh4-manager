@@ -36,30 +36,24 @@
   }
   return count;
  }
- function rankedFamily(model,horses,id){
-  const {byId,offspring}=model.breedingGraph(horses);
-  if(!byId.has(id))throw Error('対象馬が見つかりません');
-  const descendants=model.familyFrom(id,key=>offspring.get(key));
-  const family=new Set(descendants);
-  // Include the other sources of the displayed offspring and their ancestors.
-  for(const key of family){
-   for(const source of byId.get(key).配合元)if(byId.has(source))family.add(source);
+ function rankFamily(id,sources){
+  const offspring=new Map(), remaining=new Map(), ordered=[];
+  for(const [key,parents] of sources){
+   offspring.set(key,[]);
+   remaining.set(key,parents.length);
+   if(!parents.length)ordered.push(key);
   }
-  const remaining=new Map(), ordered=[];
-  for(const key of family){
-   const count=byId.get(key).配合元.filter(source=>family.has(source)).length;
-   remaining.set(key,count);
-   if(!count)ordered.push(key);
+  for(const [child,parents] of sources){
+   for(const parent of parents)offspring.get(parent).push(child);
   }
   for(const key of ordered){
    for(const child of offspring.get(key)){
-    if(!remaining.has(child))continue;
     const count=remaining.get(child)-1;
     remaining.set(child,count);
     if(count===0)ordered.push(child);
    }
   }
-  if(ordered.length!==family.size)throw Error('配合元の関係が循環しています');
+  if(ordered.length!==sources.size)throw Error('配合元の関係が循環しています');
   const ranks=new Map([[id,0]]);
   for(const key of ordered){
    if(!ranks.has(key))continue;
@@ -69,11 +63,50 @@
   }
   for(let i=ordered.length-1;i>=0;i--){
    const key=ordered[i], rank=ranks.get(key);
-   for(const source of byId.get(key).配合元){
-    if(family.has(source))ranks.set(source,Math.min(ranks.get(source)??Infinity,rank-1));
+   for(const source of sources.get(key)){
+    ranks.set(source,Math.min(ranks.get(source)??Infinity,rank-1));
    }
   }
-  return {byId,offspring,ranks};
+  return {offspring,ranks};
+ }
+ function pedigreeView(horses,id,viewport){
+  const model=typeof module==='undefined'?root.SH4:require('./model.js');
+  const {byId,offspring}=model.breedingGraph(horses);
+  if(!byId.has(id))throw Error('対象馬が見つかりません');
+  const descendants=model.familyFrom(id,key=>offspring.get(key));
+  const family=new Set(descendants), sources=new Map();
+  // Include the other sources of visible offspring along with their ancestors.
+  for(const key of family){
+   const parents=byId.get(key).配合元.filter(parent=>byId.has(parent));
+   sources.set(key,parents);
+   for(const parent of parents)family.add(parent);
+  }
+  const full=rankFamily(id,sources);
+  const protectedEdge=(parent,child)=>descendants.has(parent)&&descendants.has(child);
+  const toggleable=new Set([...sources].filter(([child,parents])=>parents.some(parent=>!protectedEdge(parent,child)))
+   .map(([child])=>child));
+  return ({depth=Infinity,folds=new Map()}={})=>{
+   if(depth===Infinity&&!folds.size)return arrange(byId,id,sources,sources,full,toggleable,viewport);
+   const visible=new Map(), access=new Map(), pending=[];
+   function visit(key,unlimited){
+    if(access.has(key)&&(!unlimited||access.get(key)))return;
+    access.set(key,unlimited);
+    pending.push(key);
+   }
+   for(const key of descendants)visit(key,depth===Infinity);
+   for(const child of pending){
+    const folded=folds.get(child);
+    const unlimited=access.get(child)||folded===false;
+    const parents=sources.get(child).filter(parent=>protectedEdge(parent,child)||
+     folded!==true&&(unlimited||full.ranks.get(parent)>=-depth));
+    visible.set(child,parents);
+    for(const parent of parents)visit(parent,unlimited&&!protectedEdge(parent,child));
+   }
+   return arrange(byId,id,visible,sources,rankFamily(id,visible),toggleable,viewport);
+  };
+ }
+ function layout(horses,id,viewport,options){
+  return pedigreeView(horses,id,viewport)(options);
  }
  function compareHorses(a,b){
   return (sexOrder[a.性別]??2)-(sexOrder[b.性別]??2)||
@@ -87,7 +120,7 @@
   while(pending.length){
    const {node,gap}=pending.pop();
    nextColumn+=gap;
-   const sources=node.horse.配合元.map(id=>nodes.get(id)).filter(Boolean);
+   const sources=node.sourceIds.map(id=>nodes.get(id)).filter(Boolean);
    sources.sort((a,b)=>compareHorses(a.horse,b.horse));
    visited.push({node,sources});
    if(!sources.length){
@@ -96,7 +129,7 @@
    }
    for(let index=sources.length-1;index>=0;index--){
     const source=sources[index], previous=sources[index-1];
-    const gap=previous&&(previous.horse.配合元.length||source.horse.配合元.length)?32:0;
+    const gap=previous&&(previous.sourceIds.length||source.sourceIds.length)?32:0;
     pending.push({node:source,gap});
    }
   }
@@ -108,7 +141,7 @@
  }
  function centerRow(row,nodes,target,keepOrder=false){
   const placements=row.nodes.map(node=>{
-   const sources=node.horse.配合元.map(id=>nodes.get(id)?.x).filter(x=>x!==undefined);
+   const sources=node.sourceIds.map(id=>nodes.get(id)?.x).filter(x=>x!==undefined);
    const linked=sources.length>0;
    const preferred=linked?(Math.min(...sources)+Math.max(...sources))/2:node.x;
    return {node,linked,preferred};
@@ -163,7 +196,7 @@
   for(const row of rows)centerRow(row,nodes,target);
  }
  function alignSharedRows(rows,nodes,offspring,target){
-  const parents=node=>node.horse.配合元.map(id=>nodes.get(id)).filter(Boolean);
+  const parents=node=>node.sourceIds.map(id=>nodes.get(id)).filter(Boolean);
   const children=node=>offspring.get(node.horse.id).map(id=>nodes.get(id)).filter(Boolean);
   function sweep(order,neighbors){
    for(const row of order){
@@ -231,12 +264,12 @@
   }
   return {crossings,span,overlap:sharedLength(horizontal)+sharedLength(vertical)};
  }
- function layout(horses,id,viewport){
-  const model=typeof module==='undefined'?root.SH4:require('./model.js');
-  const {byId,offspring,ranks}=rankedFamily(model,horses,id);
+ function arrange(byId,id,sources,allSources,{offspring,ranks},toggleable,viewport){
   const nodes=new Map(), grouped=new Map();
   for(const [key,rank] of ranks){
-   const node={horse:byId.get(key),rank,x:0,y:0};
+   const sourceIds=sources.get(key);
+   const node={horse:byId.get(key),sourceIds,rank,x:0,y:0,
+    canToggle:toggleable.has(key),hiddenSources:sourceIds.length<allSources.get(key).length};
    nodes.set(key,node);
    if(!grouped.has(rank))grouped.set(rank,{rank,nodes:[],incoming:[]});
    grouped.get(rank).nodes.push(node);
@@ -277,11 +310,11 @@
   // other sources of its immediate offspring.
   const highlightedChildren=new Set([target]);
   for(const node of nodes.values()){
-   if(node.horse.配合元.includes(target.horse.id))highlightedChildren.add(node);
+   if(node.sourceIds.includes(target.horse.id))highlightedChildren.add(node);
    node.sharedSource=false;
   }
   for(const child of nodes.values()){
-   for(const id of child.horse.配合元){
+   for(const id of child.sourceIds){
     const source=nodes.get(id);
     if(!source)continue;
     const edge={source,child,highlight:shared&&highlightedChildren.has(child)};
@@ -409,7 +442,7 @@
   return left;
  }
 
- const api={layout,lowerBound,cardWidth,cardHeight};
+ const api={layout,pedigreeView,lowerBound,cardWidth,cardHeight};
  if(typeof module!=='undefined')module.exports=api;
  else root.SH4PedigreeLayout=api;
 })(globalThis);

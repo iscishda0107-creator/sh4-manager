@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const M = require('../site/model.js');
-const { layout, cardWidth, cardHeight } = require('../site/pedigree-layout.js');
+const { layout, pedigreeView, cardWidth, cardHeight } = require('../site/pedigree-layout.js');
 const { batchSizes, makeBatch } = require('../site/sample-horses.js');
 
 const make = (id, 性別='', 配合元=[], 馬名=id) => ({...M.blank(), id, 馬名, 性別, 配合元});
@@ -320,6 +320,56 @@ test('different parents with identical names have independent cards and no share
  assert.ok(graph.rows[0].nodes[2].x-graph.rows[0].nodes[1].x-cardWidth>=40);
  assert.ok(graph.edges.every(edge=>!edge.highlight&&!edge.source.sharedSource));
  verifyUnsharedGeometry(graph);
+});
+
+test('the two-generation view repacks visible branches and selectively opens deeper ancestors',()=>{
+ const horses=Array.from({length:15},(_,i)=>make(String(i),i%2?'牡':'牝',i<7?[String(i*2+1),String(i*2+2)]:[]));
+ horses.push(make('mate','牝'),make('child','牡',['0','mate']));
+ const original=JSON.stringify(horses);
+ const view=pedigreeView(validate(horses),'0',{width:320,height:680});
+ const full=view();
+ const initial=view({depth:2});
+ assert.deepEqual(initial.rows.map(row=>row.nodes.length),[4,2,2,1]);
+ assert.equal(initial.nodes.get('3').hiddenSources,true);
+ assert.equal(initial.nodes.has('7'),false);
+ assert.ok(initial.bounds.right-initial.bounds.left<full.bounds.right-full.bounds.left);
+ const left=view({depth:2,folds:new Map([['3',false]])});
+ assert.ok(left.nodes.has('7'));
+ assert.ok(!left.nodes.has('9'));
+ const compact=view({depth:2,folds:new Map([['1',true],['2',true]])});
+ assert.deepEqual([...compact.nodes.keys()].sort(),['0','1','2','child','mate']);
+ assert.ok(compact.nodes.get('1').hiddenSources&&compact.nodes.get('2').hiddenSources);
+ assert.ok(compact.bounds.bottom-compact.bounds.top<initial.bounds.bottom-initial.bounds.top);
+ const targetFold=view({folds:new Map([['0',true]])});
+ assert.deepEqual([...targetFold.nodes.keys()].sort(),['0','child','mate']);
+ const descendFold=view({folds:new Map([['child',true]])});
+ assert.equal(descendFold.nodes.has('mate'),false);
+ assert.deepEqual(descendFold.nodes.get('child').sourceIds,['0']);
+ assert.ok(descendFold.nodes.get('child').hiddenSources);
+ assert.equal(view().edges.length,full.edges.length);
+ assert.equal(JSON.stringify(horses),original);
+});
+
+test('folding one shared route retains the same horse and links required by the other route',()=>{
+ const horses=validate([
+  make('older','牡'),make('shared','牡',['older']),make('left','牝'),make('right','牝'),
+  make('father','牡',['shared','left']),make('mother','牝',['shared','right']),
+  make('focus','牡',['father','mother']),make('child','牝',['focus']),
+ ]);
+ const view=pedigreeView(horses,'focus');
+ const links=graph=>graph.edges.map(({source,child})=>source.horse.id+'>'+child.horse.id).sort();
+ const preview=view({depth:2});
+ assert.equal(preview.nodes.has('older'),false);
+ assert.equal(preview.nodes.get('shared').sharedSource,true);
+ const partial=view({folds:new Map([['father',true]])});
+ assert.equal(partial.nodes.has('left'),false);
+ assert.equal(partial.nodes.get('father').hiddenSources,true);
+ assert.deepEqual(links(partial),['father>focus','focus>child','mother>focus','older>shared','right>mother','shared>mother']);
+ assert.equal(partial.nodes.get('shared').sharedSource,false);
+ assert.equal(partial.nodes.get('child').canToggle,false);
+ const restored=view();
+ assert.equal(restored.nodes.get('shared').sharedSource,true);
+ assert.equal(restored.branches.length,1);
 });
 
 const usageFixture=()=>new class {

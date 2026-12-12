@@ -35,14 +35,17 @@
  function scaleLabel(scale){
   return (scale<.1?smallPercent:percent).format(scale);
  }
- function open({layout,camera:previous,onClose,onHorse}){
+ function open({makeLayout,camera:previous,onClose,onHorse}){
+  let depth=2, selectedId=null;
+  const folds=new Map();
+  let layout=makeLayout({depth,folds});
   const viewer=element('section','pedigree-viewer');
   viewer.setAttribute('role','dialog');
   viewer.setAttribute('aria-modal','true');
   viewer.setAttribute('aria-label',layout.target.horse.馬名+'の系統樹');
   const surface=element('div','pedigree-surface');
   surface.tabIndex=0;
-  surface.setAttribute('aria-label','系統樹。矢印キーでも移動できます');
+  surface.setAttribute('aria-label','系統樹。馬を選択して再度押すと祖先を切り替えます。矢印キーで移動できます');
   const canvas=element('canvas');
   canvas.setAttribute('aria-hidden','true');
   const layer=element('div','pedigree-layer');
@@ -59,22 +62,33 @@
   const minus=button('−',()=>zoomAt(center,camera.scale/1.22),'縮小');
   const plus=button('＋',()=>zoomAt(center,camera.scale*1.22),'拡大');
   tools.append(minus,zoom,plus,button('全体表示',fit),button('対象馬',centerTarget));
-  top.append(closeButton,tools);
+  const cameraTools=element('div','pedigree-camera-controls');
+  cameraTools.append(closeButton,tools);
+  const ancestryTools=element('div','pedigree-ancestry-tools');
+  ancestryTools.setAttribute('role','group');
+  ancestryTools.setAttribute('aria-label','祖先の表示と馬の詳細');
+  const details=button('詳細画面へ',()=>{if(selectedId)finish(state=>onHorse(selectedId,state));});
+  details.disabled=true;
+  ancestryTools.append(button('全展開',()=>setDepth(Infinity)),button('2代前まで',()=>setDepth(2)),details);
+  top.append(cameraTools,ancestryTools);
 
   const foot=element('div','pedigree-footer');
   const legend=element('ul','pedigree-legend');
-  const legendItems=[['male','牡馬'],['female','牝馬'],['unknown','性別不明'],['target','対象馬']];
-  if(layout.shared)legendItems.push(['shared','共有配合元']);
-  for(const [key,label] of legendItems){
+  let sharedLegend;
+  for(const [key,label] of [['male','牡馬'],['female','牝馬'],['unknown','性別不明'],['target','対象馬'],['shared','共有配合元']]){
    const mark=element('span','pedigree-swatch '+key);
    mark.setAttribute('aria-hidden','true');
    const item=element('li');
    item.append(mark,element('span',null,label));
    legend.append(item);
+   if(key==='shared')sharedLegend=item;
   }
-  foot.append(legend);
-  if(layout.shared)foot.append(element('p',null,'明るい線は対象馬に関わる配合'));
-  foot.append(element('p',null,'ドラッグで移動 ／ ピンチで拡大・縮小'));
+  const sharedNote=element('p',null,'明るい線は対象馬に関わる配合');
+  function updateLegend(){
+   sharedLegend.hidden=sharedNote.hidden=!layout.shared;
+  }
+  foot.append(legend,sharedNote,element('p',null,'馬を選択して再タップで祖先を切替 ／ ピンチで拡大・縮小'));
+  updateLegend();
   viewer.append(surface,top,foot);
 
   const scrollY=window.scrollY;
@@ -84,6 +98,7 @@
   const cards=new Map(), pointers=new Map();
   const camera=previous?{...previous}:{x:0,y:0,scale:1,minimum:normalMinimum};
   let width=0,height=0,density=1,center={x:0,y:0},usableHeight=0,frame=0,press=null,dragged=false,tapCandidate;
+  let focusCardId;
   const observer=new ResizeObserver(resize);
   observer.observe(viewer);
   observer.observe(top);
@@ -92,10 +107,11 @@
    if(event.key==='Escape'){event.preventDefault();finish(onClose);}
   });
   resize();
-  if(!previous){
-   if(fitScale()>=.40)fit();
-   else {camera.scale=.72;centerTarget();}
-  }
+  if(previous){
+   if(Number.isFinite(previous.targetY))camera.y+=targetY()-previous.targetY;
+   ensureVisible();
+  }else if(fitScale()>=.40)fit();
+  else {camera.scale=.72;centerTarget();}
   closeButton.focus({preventScroll:true});
 
   function finish(callback){
@@ -105,9 +121,10 @@
    viewer.remove();
    document.documentElement.classList.remove('pedigree-open');
    window.scrollTo(0,scrollY);
-   callback({...camera});
+   callback(getCamera());
   }
-  function displayHorse(id){finish(state=>onHorse(id,state));}
+  function targetY(){return layout.target.y+cardHeight/2;}
+  function getCamera(){return {...camera,targetY:targetY()};}
   function resize(){
    const area=viewer.getBoundingClientRect();
    width=area.width;
@@ -139,8 +156,54 @@
   }
   function centerTarget(){
    camera.x=layout.target.x;
-   camera.y=layout.target.y+cardHeight/2;
+   camera.y=targetY();
    requestRender();
+  }
+  function ensureVisible(){
+   const halfWidth=width/(2*camera.scale), halfHeight=usableHeight/(2*camera.scale);
+   const left=camera.x-halfWidth,right=camera.x+halfWidth;
+   const top=camera.y-halfHeight,bottom=camera.y+halfHeight;
+   const rows=layout.rows;
+   for(let i=lowerBound(rows,top-cardHeight,'y');i<rows.length&&rows[i].y<bottom;i++){
+    const nodes=rows[i].nodes, node=nodes[lowerBound(nodes,left-halfCard,'x')];
+    if(node&&node.x-halfCard<right)return;
+   }
+   centerTarget();
+  }
+  function redrawLayout(id){
+   const before=layout.nodes.get(id)??layout.target;
+   const oldCenter=center;
+   focusCardId=document.activeElement?.dataset.horseId;
+   layout=makeLayout({depth,folds});
+   if(!layout.nodes.has(selectedId))selectedId=null;
+   const after=layout.nodes.get(before.horse.id)??layout.target;
+   details.disabled=!selectedId;
+   updateLegend();
+   if(focusCardId)surface.focus({preventScroll:true});
+   layer.replaceChildren();
+   cards.clear();
+   resize();
+   camera.x+=after.x-before.x+(center.x-oldCenter.x)/camera.scale;
+   camera.y+=after.y-before.y+(center.y-oldCenter.y)/camera.scale;
+   ensureVisible();
+  }
+  function setDepth(value){
+   depth=value;
+   folds.clear();
+   redrawLayout(selectedId);
+  }
+  function selectHorse(id){
+   const node=layout.nodes.get(id);
+   if(!node)return;
+   if(selectedId===id){
+    if(!node.canToggle)return;
+    folds.set(id,!node.hiddenSources);
+    redrawLayout(id);
+   }else{
+    selectedId=id;
+    details.disabled=false;
+    requestRender();
+   }
   }
   function zoomAt(point,value,destination=point){
    const before=camera.scale;
@@ -161,19 +224,24 @@
   function card(node){
    const horse=node.horse;
    const target=node===layout.target;
-   const entry=button('',event=>{if(event.detail===0)displayHorse(horse.id);});
+   const entry=button('',event=>{if(event.detail===0)selectHorse(horse.id);});
    entry.className='pedigree-node '+tone(horse)+(target?' target':'');
    entry.dataset.horseId=horse.id;
    entry.style.left=(node.x-halfCard)+'px';
    entry.style.top=node.y+'px';
    const meta=describe(horse);
-   const label=[horse.馬名,meta,horse.強さコメント,target&&'対象馬',node.sharedSource&&'共有配合元'].filter(Boolean);
+   const label=[horse.馬名,meta,horse.強さコメント,target&&'対象馬',node.sharedSource&&'共有配合元',node.hiddenSources&&'祖先を折りたたみ中'].filter(Boolean);
    entry.setAttribute('aria-label',label.join('、'));
    entry.title=label.join('／');
    entry.append(element('strong',null,horse.馬名));
    if(meta)entry.append(element('span',null,meta));
    if(horse.強さコメント)entry.append(element('span','pedigree-strength',horse.強さコメント));
    if(target)entry.append(element('span','pedigree-target-label','対象馬'));
+   if(node.hiddenSources){
+    const collapsed=element('span','pedigree-fold-marker','+');
+    collapsed.setAttribute('aria-hidden','true');
+    entry.append(collapsed);
+   }
    if(node.sharedSource){
     const mark=element('span','pedigree-shared-marker');
     mark.setAttribute('aria-hidden','true');
@@ -233,6 +301,23 @@
    context.strokeStyle=gold;
    context.lineWidth=Math.max(3,2/scale);
    context.stroke();
+  }
+  if(node.horse.id===selectedId){
+   const offset=2/scale;
+   context.beginPath();
+   if(context.roundRect)context.roundRect(x-offset,node.y-offset,cardWidth+offset*2,cardHeight+offset*2,8+offset);
+   else context.rect(x-offset,node.y-offset,cardWidth+offset*2,cardHeight+offset*2);
+   context.strokeStyle='#80d9ff';
+   context.lineWidth=1.4/scale;
+   context.stroke();
+  }
+  if(node.hiddenSources&&cardWidth*scale>=14){
+   const size=7/scale, left=x+cardWidth-size/2, top=node.y+cardHeight-size/2;
+   context.fillStyle='#132a40';
+   context.fillRect(left,top,size,size);
+   context.fillStyle='#b9eaff';
+   context.fillRect(left+size*.42,top+size*.18,size*.16,size*.64);
+   context.fillRect(left+size*.18,top+size*.42,size*.64,size*.16);
   }
   if(node.sharedSource&&cardWidth*scale>=14){
    context.beginPath();
@@ -307,9 +392,14 @@
        cards.set(id,entry);
        layer.append(entry);
       }
+      const entry=cards.get(id), selected=id===selectedId;
+      entry.classList.toggle('selected',selected);
+      entry.setAttribute('aria-pressed',String(selected));
+      if(id===focusCardId)entry.focus({preventScroll:true});
      }else drawOverviewCard(node,scale);
     }
    }
+   focusCardId=undefined;
    for(const [id,entry] of cards){
     if(visible.has(id))continue;
     if(entry===document.activeElement)surface.focus({preventScroll:true});
@@ -359,22 +449,24 @@
   };
   function release(event,tap){
    if(!pointers.delete(event.pointerId))return;
-   if(tap&&!dragged&&press?.id&&hit(point(event))===press.id)tapCandidate=press.id;
+   if(tap&&!dragged&&press?.id&&distance(press.position,point(event))<6&&hit(point(event))===press.id)tapCandidate=press.id;
   }
   surface.onpointerup=event=>release(event,true);
   surface.onpointercancel=event=>{dragged=true;release(event,false);};
   surface.onlostpointercapture=event=>{
    if(event.target===surface&&pointers.has(event.pointerId))surface.onpointercancel(event);
   };
-  // Change views on click, after the browser completes the pointer gesture.
+  // Handle a card tap after the browser completes the pointer gesture.
   surface.onclick=event=>{
    if(!tapCandidate||event.detail===0)return;
    const id=tapCandidate;
    tapCandidate=undefined;
-   displayHorse(id);
+   selectHorse(id);
   };
   surface.addEventListener('wheel',event=>{
    event.preventDefault();
+   if(pointers.size)dragged=true;
+   tapCandidate=undefined;
    const delta=event.deltaY*(event.deltaMode===1?16:1);
    zoomAt(point(event),camera.scale*Math.exp(-delta*.0025));
   },{passive:false});
@@ -384,7 +476,7 @@
    event.preventDefault();
    pan(...direction);
   };
-  return {getCamera:()=>({...camera}),dismiss:()=>finish(()=>{})};
+  return {getCamera,dismiss:()=>finish(()=>{})};
  }
  root.SH4PedigreeViewer={open};
 })(globalThis);

@@ -840,7 +840,7 @@ function tree(id,origin={id,tab},closeWithBack=false,previous,destination=tab){
  tab=destination;
  unsavedEdit=null;
  const handle=SH4PedigreeViewer.open({
-  layout:SH4PedigreeLayout.layout(horses,id,{width:window.innerWidth,height:window.innerHeight}),
+  makeLayout:SH4PedigreeLayout.pedigreeView(horses,id,{width:window.innerWidth,height:window.innerHeight}),
   camera:previous?.camera??treeViews.get(id),
   onClose:camera=>{
    treeViews.set(id,camera);
