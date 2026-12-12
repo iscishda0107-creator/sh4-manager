@@ -70,4 +70,8 @@
 .pedigree-swatch.male{background:#578cbd}
 .pedigree-swatch.female{background:#be86b1}
 .pedigree-swatch.target{background:transparent;border:2px solid #edcd80}
+.pedigree-node .pedigree-shared-marker,.pedigree-swatch.shared{
+ width:9px;height:9px;border:2px solid #90decf;border-radius:50%;background:#101722;
+}
+.pedigree-node .pedigree-shared-marker{position:absolute;top:-3px;right:5px}
 .pedigree-footer p{margin:2px 0 0;text-align:center;font-size:10px;text-shadow:0 1px 4px #000}

@@ -258,24 +258,68 @@ test('new batches supply independent, connected examples without spending any so
  assert.throws(()=>makeBatch(999,'invalid',now),/頭数/);
 });
 
-test('saved shared sample relations keep all edges while shortening and uncrossing the upper wiring',()=>{
+const legacyKey=(generation,slot)=>`shared-${generation}-${slot}`;
+function legacySample(){
  const groups=[[0,1,2,3,4,5,6,7],[0,8,9],[0,1],[0,2],[1,3],[0,5],[0,6,7],[0,2,9],[0,3],[0,9]];
- const key=(generation,slot)=>`shared-${generation}-${slot}`;
- const horses=Array.from({length:30},(_,index)=>{
+ return Array.from({length:30},(_,index)=>{
   const row=Math.floor(index/10), slot=index%10;
   const parents=row===2&&slot===4?[0,1,3]:groups[slot];
-  return make(key(row,slot),slot%2?'牝':'牡',row?parents.map(parent=>key(row-1,parent)):[],
+  return make(legacyKey(row,slot),slot%2?'牝':'牡',row?parents.map(parent=>legacyKey(row-1,parent)):[],
    'サンプル馬 '+(row+1)+'-'+slot);
  });
+}
+test('saved shared sample relations keep all edges while shortening and uncrossing the upper wiring',()=>{
+ const horses=legacySample();
  validate(horses);
  const original=JSON.stringify(horses);
- const graph=layout(horses,key(1,0),{width:320,height:680});
+ const graph=layout(horses,legacyKey(1,0),{width:320,height:680});
  assert.equal(graph.nodes.size,30);
  assert.deepEqual(graph.edges.map(({source,child})=>[source.horse.id,child.horse.id]).sort(),
   horses.flatMap(horse=>horse.配合元.map(id=>[id,horse.id])).sort());
  assert.ok(crossingCount(graph)<=70);
  assert.ok(graph.horizontal.reduce((sum,line)=>sum+line.to-line.from,0)<16000);
  assert.equal(JSON.stringify(horses),original);
+});
+
+test('the two legacy focus views share the actual source but preserve different family ranges',()=>{
+ const horses=validate(legacySample());
+ const father=legacyKey(1,0), mother=legacyKey(1,9), focal=legacyKey(2,9), shared=legacyKey(0,0);
+ const viewport={width:380,height:725};
+ const first=layout(horses,focal,viewport), second=layout(horses,father,viewport);
+ assert.deepEqual(first.rows.map(row=>row.nodes.length),[9,2,1]);
+ assert.deepEqual(second.rows.map(row=>row.nodes.length),[10,10,10]);
+ assert.equal(first.edges.length,12);
+ assert.equal(second.edges.length,59);
+ assert.equal(first.branches.length,1);
+ const node=first.nodes.get(shared);
+ assert.equal(node.sharedSource,true);
+ const outgoing=first.edges.filter(edge=>edge.source===node);
+ assert.deepEqual(outgoing.map(edge=>edge.child.horse.id).sort(),[father,mother]);
+ const feeds=outgoing.map(edge=>edge.child.busY).sort((a,b)=>a-b);
+ assert.ok(feeds[1]-feeds[0]>=17);
+ assert.deepEqual(first.branches,[{x:node.x,y:feeds[0]}]);
+ assert.ok(first.edges.every(edge=>second.edges.some(link=>
+  link.source.horse.id===edge.source.horse.id&&link.child.horse.id===edge.child.horse.id)));
+ for(const graph of [first,second]){
+  const groups=new Set([graph.target,...graph.edges.filter(edge=>edge.source===graph.target).map(edge=>edge.child)]);
+  for(const edge of graph.edges)assert.equal(edge.highlight,groups.has(edge.child));
+  assert.ok(graph.vertical.some(line=>line.highlight));
+  assert.ok(graph.vertical.some(line=>!line.highlight));
+ }
+});
+
+test('different parents with identical names have independent cards and no shared connectors',()=>{
+ const sources=Array.from({length:4},(_,i)=>make('source-'+i,i%2?'牝':'牡',[],'同名の配合元'));
+ const father=make('father','牡',['source-0','source-1']);
+ const mother=make('mother','牝',['source-2','source-3']);
+ const child=make('child','',['father','mother']);
+ const graph=layout(validate([...sources,father,mother,child]),child.id,{width:320,height:720});
+ assert.equal(graph.shared,false);
+ assert.deepEqual(graph.branches,[]);
+ assert.deepEqual(graph.rows[0].nodes.map(node=>node.horse.id),sources.map(source=>source.id));
+ assert.ok(graph.rows[0].nodes[2].x-graph.rows[0].nodes[1].x-cardWidth>=40);
+ assert.ok(graph.edges.every(edge=>!edge.highlight&&!edge.source.sharedSource));
+ verifyUnsharedGeometry(graph);
 });
 
 const usageFixture=()=>new class {

@@ -96,7 +96,7 @@
    }
    for(let index=sources.length-1;index>=0;index--){
     const source=sources[index], previous=sources[index-1];
-    const gap=previous&&(previous.horse.配合元.length||source.horse.配合元.length)?24:0;
+    const gap=previous&&(previous.horse.配合元.length||source.horse.配合元.length)?32:0;
     pending.push({node:source,gap});
    }
   }
@@ -246,21 +246,21 @@
   const hasSharedSources=[...nodes.keys()].some(id=>offspring.get(id).filter(child=>nodes.has(child)).length>1);
   if(!hasSharedSources){
    placeTree(rows,nodes);
-   return route(rows,nodes,grouped,target,viewport);
+   return route(rows,nodes,grouped,target,viewport,false);
   }
   placeSharedGraph(rows,nodes,offspring,target);
-  const baseline=wiringScore(route(rows,nodes,grouped,target,viewport));
+  const baseline=wiringScore(route(rows,nodes,grouped,target,viewport,true));
   const columns=new Map([...nodes.values()].map(node=>[node,node.x]));
   alignSharedRows(rows,nodes,offspring,target);
-  const alternative=route(rows,nodes,grouped,target,viewport);
+  const alternative=route(rows,nodes,grouped,target,viewport,true);
   const candidate=wiringScore(alternative);
   if(candidate.crossings<=baseline.crossings&&candidate.span<=baseline.span&&candidate.overlap<=baseline.overlap)
    return alternative;
   for(const [node,x] of columns)node.x=x;
   for(const row of rows)row.nodes.sort((a,b)=>a.x-b.x);
-  return route(rows,nodes,grouped,target,viewport);
+  return route(rows,nodes,grouped,target,viewport,true);
  }
- function route(rows,nodes,grouped,target,viewport){
+ function route(rows,nodes,grouped,target,viewport,shared){
   const center=target.x;
   let left=Infinity, right=-Infinity;
   for(const row of rows){
@@ -271,13 +271,23 @@
    right=Math.max(right,rowNodes.at(-1).x+cardWidth/2);
   }
 
-  const vertical=[], horizontal=[], dots=[], joints=[], edges=[], exits=new Map();
-  const directTrunks=new Map(), railTrunks=new Map();
+  const vertical=[], horizontal=[], dots=[], joints=[], branches=[], edges=[], exits=new Map();
+  const directTrunks=new Map(), railTrunks=new Map(), sourceUses=new Map();
+  // Highlight whole breeding groups touching the current subject, including the
+  // other sources of its immediate offspring.
+  const highlightedChildren=new Set([target]);
+  for(const node of nodes.values()){
+   if(node.horse.配合元.includes(target.horse.id))highlightedChildren.add(node);
+   node.sharedSource=false;
+  }
   for(const child of nodes.values()){
    for(const id of child.horse.配合元){
     const source=nodes.get(id);
     if(!source)continue;
-    const edge={source,child};
+    const edge={source,child,highlight:shared&&highlightedChildren.has(child)};
+    const uses=(sourceUses.get(source)??0)+1;
+    sourceUses.set(source,uses);
+    source.sharedSource=uses>1;
     edges.push(edge);
     if(!child.sources)child.sources=[];
     child.sources.push(edge);
@@ -288,6 +298,7 @@
       exits.set(source,exit);
      }
      exit.to=Math.max(exit.to,child.rank);
+     if(edge.highlight)exit.highlight=true;
      edge.exit=exit;
     }
    }
@@ -315,14 +326,16 @@
    const heightBudget=Math.max(0,viewport.height-150)*.65/widthScale;
    minimumGap=Math.round(Math.max(70,Math.min(150,(heightBudget-40-rows.length*cardHeight)/(rows.length-1))));
   }
+  // Leave space for a visible break or junction even in a phone-sized overview.
+  const laneStep=shared?17:10;
   let y=0;
   for(const row of rows){
    const lanes=allocateLanes(row.incoming);
    if(row!==rows[0]){
-    const gap=Math.max(minimumGap,lanes*10+46);
-    const firstTrack=y+(gap-(lanes-1)*10)/2;
+    const gap=Math.max(minimumGap,lanes*laneStep+46);
+    const firstTrack=y+(gap-(lanes-1)*laneStep)/2;
     for(const track of row.incoming){
-     const trackY=firstTrack+track.lane*10;
+     const trackY=firstTrack+track.lane*laneStep;
      if(track.exit)track.exit.y=trackY;
      else track.child.busY=trackY;
     }
@@ -332,46 +345,58 @@
    for(const node of row.nodes)node.y=y;
    y+=cardHeight;
   }
-  const v=(x,y1,y2,color)=>{if(y1!==y2)vertical.push({at:x,from:Math.min(y1,y2),to:Math.max(y1,y2),color});};
-  const h=(y,x1,x2,color)=>{if(x1!==x2)horizontal.push({at:y,from:Math.min(x1,x2),to:Math.max(x1,x2),color});};
+  const v=(x,from,to,color,highlight)=>{if(from<to)vertical.push({at:x,from,to,color,highlight});};
+  const h=(y,from,to,color,highlight)=>{if(from<to)horizontal.push({at:y,from,to,color,highlight});};
+  function connect(trunks,key,y,highlight){
+   if(!trunks.has(key))trunks.set(key,{end:y,highlightEnd:-Infinity,connections:[]});
+   const trunk=trunks.get(key);
+   trunk.end=Math.max(trunk.end,y);
+   if(highlight)trunk.highlightEnd=Math.max(trunk.highlightEnd,y);
+   if(shared)trunk.connections.push(y);
+  }
   for(const exit of exits.values()){
-   const color=sexColor[exit.source.horse.性別]??lineColor;
-   directTrunks.set(exit.source,exit.y);
-   h(exit.y,exit.source.x,exit.x,color);
-   joints.push({x:exit.source.x,y:exit.y,direction:-1,color},{x:exit.x,y:exit.y,direction:1,color});
+   const {source,x,y,highlight}=exit;
+   const color=sexColor[source.horse.性別]??lineColor;
+   connect(directTrunks,source,y,highlight);
+   h(y,Math.min(source.x,x),Math.max(source.x,x),color,highlight);
+   joints.push({x:source.x,y,direction:-1,color,highlight},{x,y,direction:1,color,highlight});
   }
   for(const child of nodes.values()){
    if(!child.sources)continue;
    const positions=[child.x];
-   const busY=child.busY;
+   const busY=child.busY, highlight=shared&&highlightedChildren.has(child);
    for(const {source,exit} of child.sources){
     const x=exit?.x??source.x;
     positions.push(x);
     const color=sexColor[source.horse.性別]??lineColor;
-    const trunks=exit?railTrunks:directTrunks, trunk=exit??source;
-    trunks.set(trunk,Math.max(trunks.get(trunk)??-Infinity,busY));
-    joints.push({x,y:busY,direction:-1,color});
+    connect(exit?railTrunks:directTrunks,exit??source,busY,highlight);
+    joints.push({x,y:busY,direction:-1,color,highlight});
    }
-   h(busY,Math.min(...positions),Math.max(...positions),lineColor);
-   v(child.x,busY,child.y,lineColor);
-   joints.push({x:child.x,y:busY,direction:1,color:lineColor});
+   h(busY,Math.min(...positions),Math.max(...positions),lineColor,highlight);
+   v(child.x,busY,child.y,lineColor,highlight);
+   joints.push({x:child.x,y:busY,direction:1,color:lineColor,highlight});
    if(child.sources.length>1)dots.push({x:child.x,y:busY});
-   // Track connectivity by ID independently of the connector geometry.
    delete child.sources;
   }
-  // Shared sources branch from one continuous stem, so their lines aren't
-  // painted on top of each other in the same generation gap or along a side rail.
-  for(const [source,end] of directTrunks){
-   v(source.x,source.y+cardHeight,end,sexColor[source.horse.性別]??lineColor);
+  // A shared stem is continuous until its last branch. Only the portion that
+  // reaches a highlighted group is emphasized.
+  function drawTrunk(source,x,start,{end,highlightEnd,connections}){
+   const color=sexColor[source.horse.性別]??lineColor;
+   const split=Math.max(start,highlightEnd);
+   v(x,start,split,color,true);
+   v(x,split,end,color,false);
+   for(const y of connections){
+    if(y<end)branches.push({x,y});
+   }
   }
-  for(const [rail,end] of railTrunks){
-   v(rail.x,rail.y,end,sexColor[rail.source.horse.性別]??lineColor);
-  }
+  for(const [source,trunk] of directTrunks)drawTrunk(source,source.x,source.y+cardHeight,trunk);
+  for(const [rail,trunk] of railTrunks)drawTrunk(rail.source,rail.x,rail.y,trunk);
   vertical.sort((a,b)=>a.at-b.at||a.from-b.from);
   horizontal.sort((a,b)=>a.at-b.at||a.from-b.from);
   dots.sort((a,b)=>a.y-b.y);
   joints.sort((a,b)=>a.y-b.y);
-  return {target,nodes,rows,vertical,horizontal,dots,joints,edges,
+  branches.sort((a,b)=>a.y-b.y);
+  return {target,nodes,rows,vertical,horizontal,dots,joints,branches,edges,shared,
    bounds:{left:minX-14,top:-30,right:maxX+14,bottom:y+10}};
  }
  function lowerBound(items,value,key){

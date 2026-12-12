@@ -4,7 +4,7 @@
  const {lowerBound,cardWidth,cardHeight}=root.SH4PedigreeLayout;
  const halfCard=cardWidth/2;
  const male='#224d76', female='#5e3d61', unknown='#394757';
- const gold='#edcd80';
+ const gold='#edcd80', sharedMark='#90decf';
  const detailedScale=.34;
  const normalMinimum=.1;
  const maximum=2;
@@ -63,14 +63,18 @@
 
   const foot=element('div','pedigree-footer');
   const legend=element('ul','pedigree-legend');
-  for(const [key,label] of [['male','牡馬'],['female','牝馬'],['unknown','性別不明'],['target','対象馬']]){
+  const legendItems=[['male','牡馬'],['female','牝馬'],['unknown','性別不明'],['target','対象馬']];
+  if(layout.shared)legendItems.push(['shared','共有配合元']);
+  for(const [key,label] of legendItems){
    const mark=element('span','pedigree-swatch '+key);
    mark.setAttribute('aria-hidden','true');
    const item=element('li');
    item.append(mark,element('span',null,label));
    legend.append(item);
   }
-  foot.append(legend,element('p',null,'ドラッグで移動 ／ ピンチで拡大・縮小'));
+  foot.append(legend);
+  if(layout.shared)foot.append(element('p',null,'明るい線は対象馬に関わる配合'));
+  foot.append(element('p',null,'ドラッグで移動 ／ ピンチで拡大・縮小'));
   viewer.append(surface,top,foot);
 
   const scrollY=window.scrollY;
@@ -163,13 +167,18 @@
    entry.style.left=(node.x-halfCard)+'px';
    entry.style.top=node.y+'px';
    const meta=describe(horse);
-   const label=[horse.馬名,meta,horse.強さコメント,target&&'対象馬'].filter(Boolean);
+   const label=[horse.馬名,meta,horse.強さコメント,target&&'対象馬',node.sharedSource&&'共有配合元'].filter(Boolean);
    entry.setAttribute('aria-label',label.join('、'));
    entry.title=label.join('／');
    entry.append(element('strong',null,horse.馬名));
    if(meta)entry.append(element('span',null,meta));
    if(horse.強さコメント)entry.append(element('span','pedigree-strength',horse.強さコメント));
    if(target)entry.append(element('span','pedigree-target-label','対象馬'));
+   if(node.sharedSource){
+    const mark=element('span','pedigree-shared-marker');
+    mark.setAttribute('aria-hidden','true');
+    entry.append(mark);
+   }
    return entry;
   }
   function stroke(vertical,at,from,to){
@@ -178,20 +187,39 @@
    else{context.moveTo(from,at);context.lineTo(to,at);}
    context.stroke();
   }
+  function lineStyle(line,scale){
+   const compact=scale<.24;
+   const color=line.highlight?'#d5eaff':compact?'#90a6bc':line.color;
+   const width=line.highlight?Math.max(2.1,.94/scale):Math.max(1.8,.60/scale);
+   return {color,width};
+  }
   function drawLines(items,vertical,first,last,from,to){
-   const compact=camera.scale<.24;
+   const scale=camera.scale;
    for(let i=lowerBound(items,first,'at');i<items.length&&items[i].at<=last;i++){
     const line=items[i];
     if(line.to<from||line.from>to)continue;
     const begin=Math.max(line.from,from), end=Math.min(line.to,to);
-    if(!compact){
+    const {color,width}=lineStyle(line,scale);
+    // The horizontal stroke bridges the vertical one at a crossing. Explicit
+    // junctions are drawn immediately afterwards to reconnect only real branches.
+    if(!vertical&&(layout.shared||scale>=.24)){
      context.strokeStyle='#101722';
-     context.lineWidth=6;
-     stroke(vertical,line.at,begin,end);
+     context.lineWidth=width+Math.min(7,1.15/scale);
+     stroke(false,line.at,begin,end);
     }
-    context.strokeStyle=compact?'#90a6bc':line.color;
-    context.lineWidth=compact?Math.max(2,.55/camera.scale):1.8;
+    context.strokeStyle=color;
+    context.lineWidth=width;
     stroke(vertical,line.at,begin,end);
+   }
+  }
+  function drawMarkers(markers,color,radius,left,right,top,bottom){
+   context.fillStyle=color;
+   for(let i=lowerBound(markers,top,'y');i<markers.length&&markers[i].y<=bottom;i++){
+    const {x,y}=markers[i];
+    if(x<left||x>right)continue;
+    context.beginPath();
+    context.arc(x,y,radius,0,2*Math.PI);
+    context.fill();
    }
   }
  function drawOverviewCard(node,scale){
@@ -204,6 +232,15 @@
   if(node===layout.target){
    context.strokeStyle=gold;
    context.lineWidth=Math.max(3,2/scale);
+   context.stroke();
+  }
+  if(node.sharedSource&&cardWidth*scale>=14){
+   context.beginPath();
+   context.arc(x+cardWidth-4/scale,node.y+1/scale,1.7/scale,0,2*Math.PI);
+   context.fillStyle='#101722';
+   context.fill();
+   context.lineWidth=1/scale;
+   context.strokeStyle=sharedMark;
    context.stroke();
   }
   if(cardWidth*scale<23||cardHeight*scale<12)return;
@@ -238,25 +275,19 @@
     context.lineCap='round';
     drawLines(layout.vertical,true,left-8,right+8,top-8,bottom+8);
     drawLines(layout.horizontal,false,top-8,bottom+8,left-8,right+8);
-    if(scale>=.24){
-     context.lineWidth=1.8;
-     for(let i=lowerBound(layout.joints,top-4,'y');i<layout.joints.length&&layout.joints[i].y<=bottom+4;i++){
+    if(layout.shared||scale>=.24){
+     const repair=Math.min(14,1.35/scale+1);
+     for(let i=lowerBound(layout.joints,top-repair,'y');i<layout.joints.length&&layout.joints[i].y<=bottom+repair;i++){
       const joint=layout.joints[i];
       if(joint.x<left||joint.x>right)continue;
-      context.strokeStyle=joint.color;
-      stroke(true,joint.x,joint.y,joint.y+4*joint.direction);
+      const {color,width}=lineStyle(joint,scale);
+      context.strokeStyle=color;
+      context.lineWidth=width;
+      stroke(true,joint.x,joint.y,joint.y+repair*joint.direction);
      }
     }
-    if(detailed){
-     context.fillStyle='#bed1e4';
-     for(let i=lowerBound(layout.dots,top,'y');i<layout.dots.length&&layout.dots[i].y<=bottom;i++){
-      const dot=layout.dots[i];
-      if(dot.x<left||dot.x>right)continue;
-      context.beginPath();
-      context.arc(dot.x,dot.y,3.1,0,2*Math.PI);
-      context.fill();
-     }
-    }
+    if(detailed)drawMarkers(layout.dots,'#bed1e4',3.1,left,right,top,bottom);
+    if(layout.shared)drawMarkers(layout.branches,sharedMark,Math.min(10,Math.max(3.5,1.4/scale)),left,right,top,bottom);
    }
    const rows=layout.rows;
    for(let i=lowerBound(rows,top-cardHeight-12,'y');i<rows.length&&rows[i].y<=bottom+32;i++){
