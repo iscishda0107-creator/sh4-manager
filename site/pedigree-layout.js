@@ -75,19 +75,66 @@
   }
   return {byId,offspring,ranks};
  }
- function layout(horses,id,viewport){
-  const model=typeof module==='undefined'?root.SH4:require('./model.js');
-  const {byId,offspring,ranks}=rankedFamily(model,horses,id);
-  const nodes=new Map(), grouped=new Map();
-  for(const [key,rank] of ranks){
-   const node={horse:byId.get(key),rank,x:0,y:0};
-   nodes.set(key,node);
-   if(!grouped.has(rank))grouped.set(rank,{rank,nodes:[],incoming:[]});
-   grouped.get(rank).nodes.push(node);
+ function compareHorses(a,b){
+  return (sexOrder[a.性別]??2)-(sexOrder[b.性別]??2)||
+   a.馬名.localeCompare(b.馬名,'ja')||a.id.localeCompare(b.id);
+ }
+ function placeTree(rows,nodes){
+  // Each branch owns a contiguous range of leaf columns. Keeping every ancestor
+  // group in its own range allows exact centers even at unequal branch depths.
+  const pending=[rows.at(-1).nodes[0]], visited=[];
+  let nextColumn=0;
+  while(pending.length){
+   const node=pending.pop();
+   const sources=node.horse.配合元.map(id=>nodes.get(id)).filter(Boolean);
+   sources.sort((a,b)=>compareHorses(a.horse,b.horse));
+   visited.push({node,sources});
+   if(!sources.length){
+    node.x=nextColumn;
+    nextColumn+=columnStep;
+   }
+   for(let index=sources.length-1;index>=0;index--)pending.push(sources[index]);
   }
-  const rows=[...grouped.values()].sort((a,b)=>a.rank-b.rank);
+  for(let index=visited.length-1;index>=0;index--){
+   const {node,sources}=visited[index];
+   if(sources.length)node.x=(sources[0].x+sources.at(-1).x)/2;
+  }
+  for(const row of rows)row.nodes.sort((a,b)=>a.x-b.x);
+ }
+ function centerRow(row,nodes,target){
+  const placements=row.nodes.map(node=>{
+   const sources=node.horse.配合元.map(id=>nodes.get(id)?.x).filter(x=>x!==undefined);
+   const linked=sources.length>0;
+   const preferred=linked?(Math.min(...sources)+Math.max(...sources))/2:node.x;
+   return {node,linked,preferred};
+  });
+  placements.sort((a,b)=>a.preferred-b.preferred||a.node.x-b.node.x);
+  // Remove the mandatory spacing before fitting centers in order. Merge neighboring
+  // blocks only when their desired centers would put cards too close together.
+  const blocks=[];
+  placements.forEach(({linked,node,preferred},index)=>{
+   const desired=preferred-index*columnStep;
+   const block={first:index,last:index,sum:desired,linkedTotal:linked?desired:0,linkedCount:Number(linked),
+    targetCenter:node===target&&linked?desired:undefined,center:desired};
+   while(blocks.length&&blocks.at(-1).center>block.center){
+    const previous=blocks.pop();
+    block.first=previous.first;
+    block.sum+=previous.sum;
+    block.linkedTotal+=previous.linkedTotal;
+    block.linkedCount+=previous.linkedCount;
+    block.targetCenter??=previous.targetCenter;
+    const average=block.linkedCount?block.linkedTotal/block.linkedCount:block.sum/(index-block.first+1);
+    block.center=block.targetCenter??average;
+   }
+   blocks.push(block);
+  });
+  for(const {first,last,center} of blocks){
+   for(let index=first;index<=last;index++)placements[index].node.x=center+index*columnStep;
+  }
+  row.nodes=placements.map(({node})=>node);
+ }
+ function placeSharedGraph(rows,nodes,offspring,target){
   const primaryChild=new Map();
-  let outer=0;
   // Start with the youngest row and keep sources of a common child together.
   for(let i=rows.length-1;i>=0;i--){
    const row=rows[i];
@@ -104,14 +151,37 @@
     return (aChild?.x??0)-(bChild?.x??0)||
      (aChild?.rank??0)-(bChild?.rank??0)||
      (aChild?.horse.id??'').localeCompare(bChild?.horse.id??'')||
-     (sexOrder[a.horse.性別]??2)-(sexOrder[b.horse.性別]??2)||
-     a.horse.馬名.localeCompare(b.horse.馬名,'ja')||a.horse.id.localeCompare(b.horse.id);
+     compareHorses(a.horse,b.horse);
    });
    row.nodes.forEach((node,index)=>{node.x=(index-(row.nodes.length-1)/2)*columnStep;});
-   outer=Math.max(outer,(row.nodes.length-1)*columnStep/2+cardWidth/2);
+  }
+  for(const row of rows)centerRow(row,nodes,target);
+ }
+ function layout(horses,id,viewport){
+  const model=typeof module==='undefined'?root.SH4:require('./model.js');
+  const {byId,offspring,ranks}=rankedFamily(model,horses,id);
+  const nodes=new Map(), grouped=new Map();
+  for(const [key,rank] of ranks){
+   const node={horse:byId.get(key),rank,x:0,y:0};
+   nodes.set(key,node);
+   if(!grouped.has(rank))grouped.set(rank,{rank,nodes:[],incoming:[]});
+   grouped.get(rank).nodes.push(node);
+  }
+  const rows=[...grouped.values()].sort((a,b)=>a.rank-b.rank);
+  const target=nodes.get(id);
+  const hasSharedSources=[...nodes.keys()].some(id=>offspring.get(id).filter(child=>nodes.has(child)).length>1);
+  if(hasSharedSources)placeSharedGraph(rows,nodes,offspring,target);
+  else placeTree(rows,nodes);
+  const center=target.x;
+  let left=Infinity, right=-Infinity;
+  for(const {nodes:rowNodes} of rows){
+   for(const node of rowNodes)node.x-=center;
+   left=Math.min(left,rowNodes[0].x-cardWidth/2);
+   right=Math.max(right,rowNodes.at(-1).x+cardWidth/2);
   }
 
   const vertical=[], horizontal=[], dots=[], joints=[], edges=[], exits=new Map();
+  const directTrunks=new Map(), railTrunks=new Map();
   for(const child of nodes.values()){
    for(const id of child.horse.配合元){
     const source=nodes.get(id);
@@ -123,7 +193,7 @@
     if(child.rank-source.rank>1){
      let exit=exits.get(source);
      if(!exit){
-      exit={source,side:source.x<0?-1:1,from:source.rank,to:child.rank};
+      exit={source,side:source.x<(left+right)/2?-1:1,from:source.rank,to:child.rank};
       exits.set(source,exit);
      }
      exit.to=Math.max(exit.to,child.rank);
@@ -131,12 +201,12 @@
     }
    }
   }
-  let minX=-outer, maxX=outer;
+  let minX=left, maxX=right;
   for(const side of [-1,1]){
    const rails=[...exits.values()].filter(exit=>exit.side===side);
    allocateLanes(rails);
    for(const rail of rails){
-    rail.x=side*(outer+32+rail.lane*11);
+    rail.x=(side<0?left:right)+side*(32+rail.lane*11);
     minX=Math.min(minX,rail.x);
     maxX=Math.max(maxX,rail.x);
     grouped.get(rail.source.rank+1).incoming.push({...rail,from:Math.min(rail.x,rail.source.x),
@@ -157,12 +227,16 @@
   let y=0;
   for(const row of rows){
    const lanes=allocateLanes(row.incoming);
-   for(const track of row.incoming){
-    const trackY=y+19+track.lane*10;
-    if(track.exit)track.exit.y=trackY;
-    else track.child.busY=trackY;
+   if(row!==rows[0]){
+    const gap=Math.max(minimumGap,lanes*10+46);
+    const firstTrack=y+(gap-(lanes-1)*10)/2;
+    for(const track of row.incoming){
+     const trackY=firstTrack+track.lane*10;
+     if(track.exit)track.exit.y=trackY;
+     else track.child.busY=trackY;
+    }
+    y+=gap;
    }
-   if(row!==rows[0])y+=Math.max(minimumGap,lanes*10+46);
    row.y=y;
    for(const node of row.nodes)node.y=y;
    y+=cardHeight;
@@ -171,7 +245,7 @@
   const h=(y,x1,x2,color)=>{if(x1!==x2)horizontal.push({at:y,from:Math.min(x1,x2),to:Math.max(x1,x2),color});};
   for(const exit of exits.values()){
    const color=sexColor[exit.source.horse.性別]??lineColor;
-   v(exit.source.x,exit.source.y+cardHeight,exit.y,color);
+   directTrunks.set(exit.source,exit.y);
    h(exit.y,exit.source.x,exit.x,color);
    joints.push({x:exit.source.x,y:exit.y,direction:-1,color},{x:exit.x,y:exit.y,direction:1,color});
   }
@@ -183,7 +257,8 @@
     const x=exit?.x??source.x;
     positions.push(x);
     const color=sexColor[source.horse.性別]??lineColor;
-    v(x,exit?.y??source.y+cardHeight,busY,color);
+    const trunks=exit?railTrunks:directTrunks, trunk=exit??source;
+    trunks.set(trunk,Math.max(trunks.get(trunk)??-Infinity,busY));
     joints.push({x,y:busY,direction:-1,color});
    }
    h(busY,Math.min(...positions),Math.max(...positions),lineColor);
@@ -193,11 +268,19 @@
    // Track connectivity by ID independently of the connector geometry.
    delete child.sources;
   }
+  // Shared sources branch from one continuous stem, so their lines aren't
+  // painted on top of each other in the same generation gap or along a side rail.
+  for(const [source,end] of directTrunks){
+   v(source.x,source.y+cardHeight,end,sexColor[source.horse.性別]??lineColor);
+  }
+  for(const [rail,end] of railTrunks){
+   v(rail.x,rail.y,end,sexColor[rail.source.horse.性別]??lineColor);
+  }
   vertical.sort((a,b)=>a.at-b.at);
   horizontal.sort((a,b)=>a.at-b.at);
   dots.sort((a,b)=>a.y-b.y);
   joints.sort((a,b)=>a.y-b.y);
-  return {target:nodes.get(id),nodes,rows,vertical,horizontal,dots,joints,edges,
+  return {target,nodes,rows,vertical,horizontal,dots,joints,edges,
    bounds:{left:minX-14,top:-30,right:maxX+14,bottom:y+10}};
  }
  function lowerBound(items,value,key){

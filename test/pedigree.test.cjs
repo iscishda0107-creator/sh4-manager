@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const M = require('../site/model.js');
-const { layout, cardWidth } = require('../site/pedigree-layout.js');
+const { layout, cardWidth, cardHeight } = require('../site/pedigree-layout.js');
 const { batchSizes, makeBatch } = require('../site/sample-horses.js');
 
 const make = (id, 性別='', 配合元=[], 馬名=id) => ({...M.blank(), id, 馬名, 性別, 配合元});
@@ -109,6 +109,85 @@ test('connected layout keeps one node per ID and includes co-sources and only re
  }
 });
 
+test('binary ancestry centers each child and routes disjoint groups through straight midpoint stems',()=>{
+ const horses=Array.from({length:15},(_,index)=>make(String(index),index%2?'牡':'牝',
+  index<7?[String(index*2+1),String(index*2+2)]:[],'ナガイナマエノサンプル'+index));
+ const source=JSON.stringify(horses);
+ const graph=layout(horses,'0',{width:320,height:650});
+ assert.deepEqual(graph.rows.map(row=>row.nodes.length),[8,4,2,1]);
+ const {horizontal,vertical,dots,nodes}=graph;
+ assert.equal(horizontal.length,7);
+ assert.equal(dots.length,7);
+ for(const [index,row] of graph.rows.entries()){
+  const previous=graph.rows[index-1];
+  const buses=previous?horizontal.filter(line=>line.at<row.y&&line.at>previous.y+cardHeight).sort((a,b)=>a.from-b.from):[];
+  assert.ok(new Set(buses.map(line=>line.at)).size<=1);
+  for(let i=1;i<buses.length;i++)assert.ok(buses[i-1].to<buses[i].from);
+  for(const child of row.nodes){
+   const parents=child.horse.配合元.map(id=>nodes.get(id)).sort((a,b)=>a.x-b.x);
+   if(!parents.length)continue;
+   const [left,right]=parents;
+   assert.equal(child.x,(left.x+right.x)/2);
+   assert.equal(left.horse.性別,'牡');
+   const bus=horizontal.find(line=>line.from===left.x&&line.to===right.x&&line.at>left.y&&line.at<child.y);
+   assert.ok(bus);
+   for(const parent of parents)
+    assert.ok(vertical.some(line=>line.at===parent.x&&line.from===parent.y+cardHeight&&line.to===bus.at));
+   assert.ok(vertical.some(line=>line.at===child.x&&line.from===bus.at&&line.to===child.y));
+  }
+ }
+ assert.equal(JSON.stringify(horses),source);
+});
+
+test('single, same-sex and uneven source generations keep group centers and their real connections',()=>{
+ const mother=make('mother','牝');
+ const first=make('first','牡',['mother']);
+ const second=make('second','牡');
+ const third=make('third','牝');
+ const child=make('child','牝',['first','second','third']);
+ const descendant=make('descendant','牡',['child']);
+ const horses=validate([mother,first,second,third,child,descendant]);
+ const graph=layout(horses,'child');
+ const {nodes,edges,vertical,horizontal}=graph;
+ const positions=child.配合元.map(id=>nodes.get(id).x);
+ assert.equal(nodes.get(first.id).x,nodes.get(mother.id).x);
+ assert.equal(nodes.get(child.id).x,(Math.min(...positions)+Math.max(...positions))/2);
+ assert.equal(nodes.get(child.id).x,nodes.get(descendant.id).x);
+ assert.equal(edges.length,5);
+ assert.equal(horizontal.length,1);
+ assert.ok(vertical.some(line=>line.at===nodes.get(descendant.id).x&&line.to===nodes.get(descendant.id).y));
+ const pair=make('pair','',['first','second']);
+ const two=layout(validate([mother,first,second,pair]),pair.id);
+ assert.equal(two.target.x,(two.nodes.get(first.id).x+two.nodes.get(second.id).x)/2);
+});
+
+test('shared and cross-generation ancestry keeps separate child buses and single source stems',()=>{
+ const oldest=make('oldest','牡');
+ const left=make('left','牝',['oldest']);
+ const right=make('right','牡',['oldest']);
+ const focus=make('focus','牝',['left','right']);
+ const close=make('close','牡',['focus','left']);
+ const far=make('far','牡',['close','oldest']);
+ const horses=validate([oldest,left,right,focus,close,far]);
+ const original=JSON.stringify(horses);
+ const graph=layout(horses,focus.id);
+ assert.equal(JSON.stringify(horses),original);
+ assert.deepEqual(graph.edges.map(({source,child})=>[source.horse.id,child.horse.id]).sort(),
+  horses.flatMap(horse=>horse.配合元.map(id=>[id,horse.id])).sort());
+ for(const row of graph.rows){
+  row.nodes.slice(1).forEach((node,index)=>assert.ok(node.x-row.nodes[index].x>=cardWidth));
+  for(const node of row.nodes){
+   assert.ok(node.x-cardWidth/2>=graph.bounds.left&&node.x+cardWidth/2<=graph.bounds.right);
+   assert.equal(graph.vertical.filter(line=>line.at===node.x&&line.from===node.y+cardHeight).length,
+    Number(graph.edges.some(edge=>edge.source===node)));
+   if(node.horse.配合元.length)
+    assert.ok(graph.vertical.some(line=>line.at===node.x&&line.from===node.busY&&line.to===node.y));
+  }
+ }
+ for(const line of graph.vertical)assert.ok(line.at>=graph.bounds.left&&line.at<=graph.bounds.right);
+ for(const line of graph.horizontal)assert.ok(line.from>=graph.bounds.left&&line.to<=graph.bounds.right);
+});
+
 test('eight sources occupy one row with males left of females and no empty slots', () => {
  const sources=Array.from({length:8},(_,i)=>make(String(i),i%2?'牡':'牝'));
  const graph=layout(validate([...sources,make('focus','',sources.map(horse=>horse.id))]),'focus');
@@ -138,6 +217,8 @@ test('each sample size has a connected multigeneration graph and distinct IDs ac
   assert.ok(graph.rows[0].rank<0&&graph.rows.at(-1).rank>0);
   assert.ok(graph.edges.filter(edge=>edge.source.horse===batch.reference).length>1);
   assert.equal(graph.nodes.size,batchSizes[i]);
+  const sourceColumns=batch.reference.配合元.map(id=>graph.nodes.get(id).x);
+  assert.ok(Math.abs(graph.target.x-(Math.min(...sourceColumns)+Math.max(...sourceColumns))/2)<1e-6);
  }
  assert.throws(()=>makeBatch(999,'invalid',now),/頭数/);
 });
