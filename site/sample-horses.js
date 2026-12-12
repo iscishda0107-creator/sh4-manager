@@ -2,33 +2,45 @@
  'use strict';
  const model=typeof module==='undefined'?root.SH4:require('./model.js');
  const batchSizes=[30,100,300];
- const width=10;
- const sourcePatterns=[
-  [0,1,2,3,4,5,6,7], [0,8,9], [0,1], [0,2], [1,3],
-  [0,5], [0,6,7], [0,2,9], [0,3], [0,9],
- ];
-
  function makeBatch(size,batchId,now){
   if(!batchSizes.includes(size))throw Error('追加するサンプル馬の頭数を選んでください。');
-  const generations=size/width;
-  const referenceGeneration=Math.floor(generations/2);
-  const id=(generation,slot)=>'sample-'+batchId+'-'+generation+'-'+slot;
-  const suffix=batchId.slice(0,8).toUpperCase();
-  const horses=Array.from({length:size},(_,index)=>{
-   const generation=Math.floor(index/width), slot=index%width;
-   const number=String(generation+1).padStart(2,'0')+'-'+String(slot+1).padStart(2,'0');
-   const reference=generation===referenceGeneration&&slot===0;
-   const name=reference?'サンプル基準馬':`サンプル馬 ${number}`;
-   const sex=slot%2===0?'牡':'牝';
-   const state=reference?'現役馬':generation<generations-1?'殿堂馬':
-    (slot<2?(sex==='牡'?'種牡馬':'繁殖牝馬'):'現役馬');
-   const sources=generation===referenceGeneration+1&&slot===4?[0,1,3]:sourcePatterns[slot];
-   return {...model.blank(),id:id(generation,slot),馬名:name+' '+suffix,
-    性別:sex,世代数:String(generation+1),状態:state,
-    強さコメント:model.strength[(generation+slot)%model.strength.length],
-    配合元:generation?sources.map(source=>id(generation-1,source)):[],createdAt:now,updatedAt:now};
-  });
-  return {horses,reference:horses[referenceGeneration*width]};
+  const horses=[], suffix=batchId.slice(0,8).toUpperCase();
+  function add(sex,sources=[],label){
+   const number=horses.length+1;
+   const horse={...model.blank(),id:'sample-'+batchId+'-'+number,
+    馬名:(label??String(number).padStart(3,'0')+'号 サンプル馬')+' '+suffix,
+    性別:sex,世代数:model.offspringGeneration(sources).value||'1',
+    強さコメント:model.strength[(number-1)%model.strength.length],
+    配合元:sources.map(source=>source.id),createdAt:now,updatedAt:now};
+   for(const source of sources)source.状態='殿堂馬';
+   horses.push(horse);
+   return horse;
+  }
+  function binaryFamily(founders,label){
+   let row=Array.from({length:founders},(_,index)=>add(index%2?'牝':'牡'));
+   // Pair each row once. A new row consists exclusively of the resulting offspring.
+   while(row.length>1){
+    const next=[];
+    for(let index=0;index<row.length;index+=2)
+     next.push(add(index%4?'牝':'牡',row.slice(index,index+2),row.length===2?label:undefined));
+    row=next;
+   }
+   return row[0];
+  }
+
+  const reference=binaryFamily(8,'サンプル基準馬');
+  const child=add('牡',[reference]);
+  add('牝',[child,add('牝')]);
+  const multiSource=add('牡',Array.from({length:8},(_,index)=>add(index<4?'牡':'牝')),'サンプル8頭配合馬');
+
+  // Fill the remaining slots with independent trees. The larger batches also
+  // contain a deep example without turning every horse into one shared graph.
+  while(horses.length<size){
+   const remaining=size-horses.length;
+   const founders=2**(Math.floor(Math.log2(remaining+1))-1);
+   binaryFamily(founders);
+  }
+  return {horses,reference,multiSource};
  }
 
  function makeDemo(now){

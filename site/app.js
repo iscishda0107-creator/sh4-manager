@@ -258,7 +258,7 @@ function sampleSettings(){
  const size=field('追加する頭数',String(count),samples.batchSizes.map(size=>({value:String(size),label:size+'頭'})),
   value=>{count=Number(value);});
  size.lastElementChild.setAttribute('aria-label','追加する頭数');
- p.append(note('既存の馬を残したまま、複数世代のサンプル馬を追加します。基準馬には8頭の配合元と複数の産駒があります。'),
+ p.append(note('新しいサンプル馬を追加します。基準馬は2頭配合の3世代の祖先と、産駒・孫を持ちます。新規サンプルでは配合元を再使用しません。既に登録された馬はそのまま利用できます。'),
   size,
   B('選んだ頭数を追加',async()=>{
    say('');
@@ -269,7 +269,8 @@ function sampleSettings(){
     const showReference=()=>detail(batch.reference.id);
     result.replaceChildren(E('p',`${count}頭を追加しました。登録馬は合計${horses.length}頭です。`),
      B('追加した基準馬の系統樹を開く',()=>tree(batch.reference.id)),
-     B('追加した基準馬の詳細を開く',showReference));
+     B('追加した基準馬の詳細を開く',showReference),
+     B('追加した8頭配合の系統樹を開く',()=>tree(batch.multiSource.id)));
    }catch(e){say('追加失敗：'+e.message,true);}
   },'primary'),result);
  root.append(p,back);

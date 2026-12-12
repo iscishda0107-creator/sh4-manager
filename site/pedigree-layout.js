@@ -82,10 +82,11 @@
  function placeTree(rows,nodes){
   // Each branch owns a contiguous range of leaf columns. Keeping every ancestor
   // group in its own range allows exact centers even at unequal branch depths.
-  const pending=[rows.at(-1).nodes[0]], visited=[];
+  const pending=[{node:rows.at(-1).nodes[0],gap:0}], visited=[];
   let nextColumn=0;
   while(pending.length){
-   const node=pending.pop();
+   const {node,gap}=pending.pop();
+   nextColumn+=gap;
    const sources=node.horse.配合元.map(id=>nodes.get(id)).filter(Boolean);
    sources.sort((a,b)=>compareHorses(a.horse,b.horse));
    visited.push({node,sources});
@@ -93,7 +94,11 @@
     node.x=nextColumn;
     nextColumn+=columnStep;
    }
-   for(let index=sources.length-1;index>=0;index--)pending.push(sources[index]);
+   for(let index=sources.length-1;index>=0;index--){
+    const source=sources[index], previous=sources[index-1];
+    const gap=previous&&(previous.horse.配合元.length||source.horse.配合元.length)?24:0;
+    pending.push({node:source,gap});
+   }
   }
   for(let index=visited.length-1;index>=0;index--){
    const {node,sources}=visited[index];
@@ -101,14 +106,14 @@
   }
   for(const row of rows)row.nodes.sort((a,b)=>a.x-b.x);
  }
- function centerRow(row,nodes,target){
+ function centerRow(row,nodes,target,keepOrder=false){
   const placements=row.nodes.map(node=>{
    const sources=node.horse.配合元.map(id=>nodes.get(id)?.x).filter(x=>x!==undefined);
    const linked=sources.length>0;
    const preferred=linked?(Math.min(...sources)+Math.max(...sources))/2:node.x;
    return {node,linked,preferred};
   });
-  placements.sort((a,b)=>a.preferred-b.preferred||a.node.x-b.node.x);
+  if(!keepOrder)placements.sort((a,b)=>a.preferred-b.preferred||a.node.x-b.node.x);
   // Remove the mandatory spacing before fitting centers in order. Merge neighboring
   // blocks only when their desired centers would put cards too close together.
   const blocks=[];
@@ -157,6 +162,75 @@
   }
   for(const row of rows)centerRow(row,nodes,target);
  }
+ function alignSharedRows(rows,nodes,offspring,target){
+  const parents=node=>node.horse.配合元.map(id=>nodes.get(id)).filter(Boolean);
+  const children=node=>offspring.get(node.horse.id).map(id=>nodes.get(id)).filter(Boolean);
+  function sweep(order,neighbors){
+   for(const row of order){
+    const positions=new Map(row.nodes.map(node=>{
+     const connected=neighbors(node);
+     const direct=connected.filter(other=>Math.abs(other.rank-node.rank)===1);
+     const links=direct.length?direct:connected;
+     const x=links.length?links.reduce((sum,other)=>sum+other.x,0)/links.length:node.x;
+     return [node,x];
+    }));
+    row.nodes.sort((a,b)=>positions.get(a)-positions.get(b)||a.x-b.x);
+    const center=(row.nodes[0].x+row.nodes.at(-1).x)/2;
+    row.nodes.forEach((node,index)=>{node.x=center+(index-(row.nodes.length-1)/2)*columnStep;});
+   }
+  }
+  const reversed=[...rows].reverse();
+  for(let pass=0;pass<2;pass++){
+   sweep(rows,parents);
+   sweep(reversed,children);
+  }
+  sweep(rows,parents);
+  for(const row of rows)centerRow(row,nodes,target,true);
+ }
+ function sharedLength(lines){
+  let coordinate, end=-Infinity, length=0;
+  for(const line of lines){
+   if(line.at!==coordinate){
+    coordinate=line.at;
+    end=line.to;
+    continue;
+   }
+   if(line.from<end)length+=Math.min(line.to,end)-line.from;
+   end=Math.max(end,line.to);
+  }
+  return length;
+ }
+ function wiringScore({horizontal,vertical}){
+  // Count transverse interior intersections with a sweep over the horizontal
+  // tracks. Removing end points before each query leaves elbows out of the score.
+  const heights=[...new Set(horizontal.map(line=>line.at))];
+  const tree=new Int32Array(heights.length+1);
+  const events=[];
+  let span=0, crossings=0;
+  for(const line of horizontal){
+   const level=lowerBound(heights,line.at)+1;
+   events.push({x:line.from,kind:1,level},{x:line.to,kind:-1,level});
+   span+=line.to-line.from;
+  }
+  for(const line of vertical)events.push({x:line.at,kind:0,line});
+  events.sort((a,b)=>a.x-b.x||a.kind-b.kind);
+  function prefix(count){
+   let sum=0;
+   for(let i=count;i>0;i-=i&-i)sum+=tree[i];
+   return sum;
+  }
+  for(const {kind,level,line} of events){
+   if(kind){
+    for(let i=level;i<tree.length;i+=i&-i)tree[i]+=kind;
+   }else{
+    const lower=lowerBound(heights,line.from);
+    const first=heights[lower]===line.from?lower+1:lower;
+    const last=lowerBound(heights,line.to);
+    crossings+=prefix(last)-prefix(first);
+   }
+  }
+  return {crossings,span,overlap:sharedLength(horizontal)+sharedLength(vertical)};
+ }
  function layout(horses,id,viewport){
   const model=typeof module==='undefined'?root.SH4:require('./model.js');
   const {byId,offspring,ranks}=rankedFamily(model,horses,id);
@@ -170,11 +244,28 @@
   const rows=[...grouped.values()].sort((a,b)=>a.rank-b.rank);
   const target=nodes.get(id);
   const hasSharedSources=[...nodes.keys()].some(id=>offspring.get(id).filter(child=>nodes.has(child)).length>1);
-  if(hasSharedSources)placeSharedGraph(rows,nodes,offspring,target);
-  else placeTree(rows,nodes);
+  if(!hasSharedSources){
+   placeTree(rows,nodes);
+   return route(rows,nodes,grouped,target,viewport);
+  }
+  placeSharedGraph(rows,nodes,offspring,target);
+  const baseline=wiringScore(route(rows,nodes,grouped,target,viewport));
+  const columns=new Map([...nodes.values()].map(node=>[node,node.x]));
+  alignSharedRows(rows,nodes,offspring,target);
+  const alternative=route(rows,nodes,grouped,target,viewport);
+  const candidate=wiringScore(alternative);
+  if(candidate.crossings<=baseline.crossings&&candidate.span<=baseline.span&&candidate.overlap<=baseline.overlap)
+   return alternative;
+  for(const [node,x] of columns)node.x=x;
+  for(const row of rows)row.nodes.sort((a,b)=>a.x-b.x);
+  return route(rows,nodes,grouped,target,viewport);
+ }
+ function route(rows,nodes,grouped,target,viewport){
   const center=target.x;
   let left=Infinity, right=-Infinity;
-  for(const {nodes:rowNodes} of rows){
+  for(const row of rows){
+   row.incoming=[];
+   const rowNodes=row.nodes;
    for(const node of rowNodes)node.x-=center;
    left=Math.min(left,rowNodes[0].x-cardWidth/2);
    right=Math.max(right,rowNodes.at(-1).x+cardWidth/2);
@@ -222,7 +313,7 @@
   if(viewport&&rows.length>1&&rows.length<=8){
    const widthScale=Math.min(1,Math.max(1,viewport.width-20)/(maxX-minX+28));
    const heightBudget=Math.max(0,viewport.height-150)*.65/widthScale;
-   minimumGap=Math.round(Math.max(70,Math.min(280,(heightBudget-40-rows.length*cardHeight)/(rows.length-1))));
+   minimumGap=Math.round(Math.max(70,Math.min(150,(heightBudget-40-rows.length*cardHeight)/(rows.length-1))));
   }
   let y=0;
   for(const row of rows){
@@ -276,8 +367,8 @@
   for(const [rail,end] of railTrunks){
    v(rail.x,rail.y,end,sexColor[rail.source.horse.性別]??lineColor);
   }
-  vertical.sort((a,b)=>a.at-b.at);
-  horizontal.sort((a,b)=>a.at-b.at);
+  vertical.sort((a,b)=>a.at-b.at||a.from-b.from);
+  horizontal.sort((a,b)=>a.at-b.at||a.from-b.from);
   dots.sort((a,b)=>a.y-b.y);
   joints.sort((a,b)=>a.y-b.y);
   return {target,nodes,rows,vertical,horizontal,dots,joints,edges,
@@ -287,7 +378,7 @@
   let left=0,right=items.length;
   while(left<right){
    const middle=Math.floor((left+right)/2);
-   if(items[middle][key]<value)left=middle+1;
+   if((key===undefined?items[middle]:items[middle][key])<value)left=middle+1;
    else right=middle;
   }
   return left;

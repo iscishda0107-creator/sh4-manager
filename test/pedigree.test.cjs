@@ -109,12 +109,37 @@ test('connected layout keeps one node per ID and includes co-sources and only re
  }
 });
 
+function crossingCount(graph){
+ const junctions=new Set(graph.joints.map(({x,y})=>x+':'+y));
+ return graph.horizontal.reduce((total,horizontal)=>total+graph.vertical.filter(vertical=>
+  vertical.at>horizontal.from&&vertical.at<horizontal.to&&horizontal.at>vertical.from&&horizontal.at<vertical.to&&
+  !junctions.has(vertical.at+':'+horizontal.at)).length,0);
+}
+
+function verifyUnsharedGeometry(graph){
+ assert.equal(crossingCount(graph),0);
+ for(const {horse,x,y} of graph.nodes.values()){
+  const sources=horse.配合元.map(id=>graph.nodes.get(id).x);
+  if(sources.length)assert.equal(x,(Math.min(...sources)+Math.max(...sources))/2);
+  assert.ok(!graph.vertical.some(line=>line.at>x-cardWidth/2&&line.at<x+cardWidth/2&&line.from<y+cardHeight&&line.to>y));
+  assert.ok(!graph.horizontal.some(line=>line.at>y&&line.at<y+cardHeight&&line.from<x+cardWidth/2&&line.to>x-cardWidth/2));
+ }
+ for(const lines of [graph.horizontal,graph.vertical]){
+  for(let index=1;index<lines.length;index++){
+   const a=lines[index-1], b=lines[index];
+   if(a.at===b.at)assert.ok(a.to<=b.from);
+  }
+ }
+}
+
 test('binary ancestry centers each child and routes disjoint groups through straight midpoint stems',()=>{
  const horses=Array.from({length:15},(_,index)=>make(String(index),index%2?'牡':'牝',
   index<7?[String(index*2+1),String(index*2+2)]:[],'ナガイナマエノサンプル'+index));
  const source=JSON.stringify(horses);
  const graph=layout(horses,'0',{width:320,height:650});
  assert.deepEqual(graph.rows.map(row=>row.nodes.length),[8,4,2,1]);
+ verifyUnsharedGeometry(graph);
+ assert.ok(graph.bounds.bottom-graph.bounds.top<900);
  const {horizontal,vertical,dots,nodes}=graph;
  assert.equal(horizontal.length,7);
  assert.equal(dots.length,7);
@@ -205,22 +230,52 @@ test('ten thousand horses and relations are processed iteratively', () => {
  assert.equal(graph.rows.at(-1).rank,4999);
 });
 
-test('each sample size has a connected multigeneration graph and distinct IDs across batches', () => {
+test('new batches supply independent, connected examples without spending any source twice',()=>{
  const now='2026-12-10T00:00:00.000Z';
  const batches=batchSizes.map((size,i)=>makeBatch(size,'0000000'+i,now));
  const all=batches.flatMap(batch=>batch.horses);
  validate(all);
+ const spent=all.flatMap(horse=>horse.配合元);
+ assert.equal(new Set(spent).size,spent.length);
+ const byId=new Map(all.map(horse=>[horse.id,horse]));
+ const used=M.breedingUsage(all);
+ for(const horse of all){
+  const sources=horse.配合元.map(id=>byId.get(id));
+  assert.equal(horse.世代数,M.offspringGeneration(sources).value||'1');
+  assert.equal(horse.状態,used.has(horse.id)?'殿堂馬':'現役馬');
+ }
  for(const [i,batch] of batches.entries()){
   assert.equal(batch.horses.length,batchSizes[i]);
-  assert.equal(batch.reference.配合元.length,8);
-  const graph=layout(all,batch.reference.id);
-  assert.ok(graph.rows[0].rank<0&&graph.rows.at(-1).rank>0);
-  assert.ok(graph.edges.filter(edge=>edge.source.horse===batch.reference).length>1);
-  assert.equal(graph.nodes.size,batchSizes[i]);
-  const sourceColumns=batch.reference.配合元.map(id=>graph.nodes.get(id).x);
-  assert.ok(Math.abs(graph.target.x-(Math.min(...sourceColumns)+Math.max(...sourceColumns))/2)<1e-6);
+  assert.equal(batch.reference.配合元.length,2);
+  const graph=layout(all,batch.reference.id,{width:320,height:680});
+  assert.deepEqual(graph.rows.map(row=>row.nodes.length),[8,4,2,1,2,1]);
+  verifyUnsharedGeometry(graph);
+  assert.equal(batch.multiSource.配合元.length,8);
+  const multiSource=layout(all,batch.multiSource.id);
+  assert.deepEqual(multiSource.rows.map(row=>row.nodes.length),[8,1]);
+  verifyUnsharedGeometry(multiSource);
  }
  assert.throws(()=>makeBatch(999,'invalid',now),/頭数/);
+});
+
+test('saved shared sample relations keep all edges while shortening and uncrossing the upper wiring',()=>{
+ const groups=[[0,1,2,3,4,5,6,7],[0,8,9],[0,1],[0,2],[1,3],[0,5],[0,6,7],[0,2,9],[0,3],[0,9]];
+ const key=(generation,slot)=>`shared-${generation}-${slot}`;
+ const horses=Array.from({length:30},(_,index)=>{
+  const row=Math.floor(index/10), slot=index%10;
+  const parents=row===2&&slot===4?[0,1,3]:groups[slot];
+  return make(key(row,slot),slot%2?'牝':'牡',row?parents.map(parent=>key(row-1,parent)):[],
+   'サンプル馬 '+(row+1)+'-'+slot);
+ });
+ validate(horses);
+ const original=JSON.stringify(horses);
+ const graph=layout(horses,key(1,0),{width:320,height:680});
+ assert.equal(graph.nodes.size,30);
+ assert.deepEqual(graph.edges.map(({source,child})=>[source.horse.id,child.horse.id]).sort(),
+  horses.flatMap(horse=>horse.配合元.map(id=>[id,horse.id])).sort());
+ assert.ok(crossingCount(graph)<=70);
+ assert.ok(graph.horizontal.reduce((sum,line)=>sum+line.to-line.from,0)<16000);
+ assert.equal(JSON.stringify(horses),original);
 });
 
 const usageFixture=()=>new class {
