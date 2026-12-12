@@ -109,7 +109,11 @@
   resize();
   if(previous){
    if(Number.isFinite(previous.targetY))camera.y+=targetY()-previous.targetY;
-   ensureVisible();
+   camera.minimum=Math.min(normalMinimum,fitScale()*.6);
+   if(camera.scale<camera.minimum){
+    fit();
+    centerTarget();
+   }else ensureVisible();
   }else if(fitScale()>=.40)fit();
   else {camera.scale=.72;centerTarget();}
   closeButton.focus({preventScroll:true});
