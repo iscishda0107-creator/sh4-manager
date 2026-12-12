@@ -42,21 +42,21 @@
   const viewer=element('section','pedigree-viewer');
   viewer.setAttribute('role','dialog');
   viewer.setAttribute('aria-modal','true');
-  viewer.setAttribute('aria-label',layout.target.horse.馬名+'の系統樹');
+  viewer.setAttribute('aria-label',layout.target.horse.馬名+'の血統図');
   const surface=element('div','pedigree-surface');
   surface.tabIndex=0;
-  surface.setAttribute('aria-label','系統樹。馬を選択して再度押すと祖先を切り替えます。矢印キーで移動できます');
+  surface.setAttribute('aria-label','血統図。馬を選択して再度押すと祖先を切り替えます。矢印キーで移動できます');
   const canvas=element('canvas');
   canvas.setAttribute('aria-hidden','true');
   const layer=element('div','pedigree-layer');
   surface.append(canvas,layer);
 
   const top=element('div','pedigree-controls');
-  const closeButton=button('×',()=>finish(onClose),'系統樹を閉じる');
+  const closeButton=button('×',()=>finish(onClose),'血統図を閉じる');
   closeButton.className='pedigree-close';
   const tools=element('div','pedigree-tools');
   tools.setAttribute('role','group');
-  tools.setAttribute('aria-label','系統樹の表示操作');
+  tools.setAttribute('aria-label','血統図の表示操作');
   const zoom=element('output');
   zoom.setAttribute('aria-label','現在の拡大率');
   const minus=button('−',()=>zoomAt(center,camera.scale/1.22),'縮小');

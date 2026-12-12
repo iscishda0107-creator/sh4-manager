@@ -236,7 +236,7 @@ function settings(){
  root.append(p);
  if(samples){
   const panelSamples=panel();
-  panelSamples.append(E('h2','系統樹のテスト'),B('サンプル馬をまとめて追加',sampleSettings));
+  panelSamples.append(E('h2','血統図のテスト'),B('サンプル馬をまとめて追加',sampleSettings));
   root.append(panelSamples);
  }
  const reset=panel();
@@ -268,9 +268,9 @@ function sampleSettings(){
     await persist([...horses,...batch.horses]);
     const showReference=()=>detail(batch.reference.id);
     result.replaceChildren(E('p',`${count}頭を追加しました。登録馬は合計${horses.length}頭です。`),
-     B('追加した基準馬の系統樹を開く',()=>tree(batch.reference.id)),
+     B('追加した基準馬の血統図を開く',()=>tree(batch.reference.id)),
      B('追加した基準馬の詳細を開く',showReference),
-     B('追加した8頭配合の系統樹を開く',()=>tree(batch.multiSource.id)));
+     B('追加した8頭配合の血統図を開く',()=>tree(batch.multiSource.id)));
    }catch(e){say('追加失敗：'+e.message,true);}
   },'primary'),result);
  root.append(p,back);
@@ -324,11 +324,12 @@ function versionHistory(){
  const p=panel(), list=E('ul'), full=E('a','GitHubで更新履歴を確認');
  const branch=SH4Release.channel==='development'?'develop':'main';
  full.href=`https://github.com/iscishda0107-creator/sh4-manager/blob/${branch}/CHANGELOG.md`;
- for(const item of ['簡易取り込みの追加。モード切り替えや移動時は未登録データの破棄を確認。',
+ for(const item of ['詳細画面、利用ガイド、設定の表記を「血統図」に統一。',
+  '簡易取り込みの追加。モード切り替えや移動時は未登録データの破棄を確認。',
   '配合元の使用済み記録を保存し、別の産駒への再使用を防止。',
   'トップと現役馬一覧から簡易登録。配合元を変更すると世代数を自動計算。',
   '設定から、バックアップを書き出したうえで登録馬を全削除。',
-  '配合元を最大8頭まで登録し、全画面の系統樹で表示。',
+  '配合元を最大8頭まで登録し、全画面の血統図で表示。',
   'トップページに厩舎の頭数、最近更新した馬、バックアップ状況を表示。',
   '全画面共通のヘッダーと、トップページに戻る固定ナビゲーションを追加。',
   '獲得タイトルを4列に整理し、適性ランクを色で見分けられるように変更。'])list.append(E('li',item));
@@ -784,10 +785,10 @@ function detail(id,backToTree=null,recentlySaved=false,previous,destination=tab)
   {kind:'detail',id,backToTree,recentlySaved,tab:destination},destination);
  tab=destination;
  const actions=E('div',undefined,'row detail-actions'), profile=horseHeader(horse);
- const openTree=B('系統樹',()=>tree(id,{id,tab:destination,selectedTab,top:window.scrollY,recentlySaved},true));
+ const openTree=B('血統図',()=>tree(id,{id,tab:destination,selectedTab,top:window.scrollY,recentlySaved},true));
  openTree.dataset.treeToggle='';
  actions.append(B('編集',()=>edit(horse),'primary'),openTree);
- if(backToTree)actions.append(B('元の系統樹へ',()=>tree(backToTree.id,backToTree.origin)));
+ if(backToTree)actions.append(B('元の血統図へ',()=>tree(backToTree.id,backToTree.origin)));
  if(recentlySaved)actions.append(B('バックアップを開く',backup));
  profile.append(actions);
  if(storageSnapshot?.usedSources.includes(id)){
