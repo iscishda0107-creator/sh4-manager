@@ -1,7 +1,7 @@
 (function(root){
  'use strict';
 
- const integers=['世代数','馬体重','獲得賞金','ベスト馬体重','出走回数','勝利数'];
+ const integers=['世代数','馬体重','獲得賞金','ベスト馬体重','出走回数','勝利数','詳細戦績'];
 
  function fieldProblem(field,value,validators){
   const text=String(value??'').trim();

@@ -5,6 +5,64 @@
  const newHorse='new';
  const existingHorse=id=>'horse:'+id;
  const draftKey=model.storageKeys.draft+':review';
+ const identityFields=['馬名','状態','性別','世代数','毛色'];
+ const optionalLists=['特性','獲得タイトル','戴冠情報','主な勝鞍'];
+ const annotation=/\s*(?:\[([^\[\]\n]*要確認)\]|（([^（）\n]*要確認)）|\(([^()\n]*要確認)\))\s*$/;
+
+ function readableValue(value,requiresCandidate=false){
+  if(typeof value!=='string')return '';
+  const suffix=value.match(annotation);
+  const text=(suffix?value.slice(0,suffix.index):value).trim();
+  if(!text||text==='未認識'||/[\[（(][^\n]*要確認/.test(text))return '';
+  if(suffix){
+   const note=suffix.slice(1).find(Boolean);
+   if(note.includes('不一致')||note.includes('未認識')||requiresCandidate&&!note.includes('候補'))return '';
+  }
+  return text;
+ }
+
+ function candidateProblem(field,message){return Object.assign(new Error(message),{field});}
+
+ function prepare(candidate,state,problem,manual=new Set(),overrides=new Set()){
+  const selected=editState(candidate,state), info={...selected.情報}, omitted=new Set();
+  let blocked;
+  function block(field,message){blocked??=candidateProblem(field,message);}
+  if(problem('馬名',selected.馬名))block('馬名','正しい馬名を入力してください。');
+  for(const conflict of candidate.矛盾??[]){
+   const field=conflict.項目;
+   const index=choiceIndex(conflict,state);
+   if(overrides.has(field)||index>=0)continue;
+   if(index===-1){omitted.add(field);continue;}
+   if(identityFields.includes(field))block(field,`${field}が画像間で異なります。反映する値を選んでください。`);
+   else omitted.add(field);
+  }
+  function valueFor(field,value){
+   if(value==null||value==='')return '';
+   const text=readableValue(value);
+   if(text&&!problem(field,text))return text;
+   if(manual.has(field)||field==='状態'&&text)block(field,problem(field,value)||`${field}の値を確認してください。`);
+   else omitted.add(field);
+   return '';
+  }
+  for(const field of model.fields){
+   if(field==='馬名'||(!Object.hasOwn(info,field)))continue;
+   if(optionalLists.includes(field)&&typeof info[field]==='string'){
+    const lines=info[field].split('\n').flatMap(line=>{
+     const value=readableValue(line,true);
+     const warning=value?problem(field,value):'';
+     if(value&&!warning)return [value];
+     if(warning&&manual.has(field))block(field,warning);
+     else if(line.trim())omitted.add(field);
+     return [];
+    });
+    info[field]=[...new Set(lines)].join('\n');
+   }else info[field]=valueFor(field,info[field]);
+  }
+  if(Array.isArray(info.詳細戦績))info.詳細戦績=info.詳細戦績.map(row=>({グレード:row.グレード,
+   ...Object.fromEntries(model.counts.map(key=>[key,valueFor('詳細戦績',row[key])]))}));
+  if(info.勝率&&info.連対率&&Number(info.勝率)>Number(info.連対率))block('勝率','勝率が連対率を超えています。');
+  return {selected:{...selected,情報:info},omitted,blocked};
+ }
 
  function choiceIndex(conflict,state){
   const value=state.choices?.[conflict.項目];
@@ -56,6 +114,7 @@
   if(choice.verification&&state.verified!==choice.verification)
    throw Error('元画像を確認し、登録先を確認してください。');
   if(!choice.previous&&horses.some(horse=>horse.id===receipt))throw Error('この候補の登録結果を確認してください。');
+  if(!candidate.情報.状態&&!choice.previous)throw candidateProblem('状態','登録する状態を選択してください。');
   const payload=candidate.取り込み区分==='quick'?{...candidate,
    情報:Object.fromEntries(['世代数','性別','状態'].map(field=>[field,candidate.情報[field]]))}:candidate;
   const record=model.fromOCR(payload,choice.previous);
@@ -73,6 +132,28 @@
    }
   }
   return {horses:model.save(horses,record,{retireSources,usedSources}),id:record.id};
+ }
+
+ function plan(groups,horses,usedSources){
+  const targets=new Map();
+  for(const {selected,state,sameCandidate} of groups){
+   const {previous}=destination(selected,state,horses,sameCandidate);
+   if(previous)targets.set(previous.id,(targets.get(previous.id)??0)+1);
+  }
+  const ready=[], failed=[];
+  let next=horses;
+  for(const group of groups){
+   const {selected,state,sameCandidate,blocked}=group;
+   try{
+    if(blocked)throw blocked;
+    const {previous}=destination(selected,state,horses,sameCandidate);
+    if(targets.get(previous?.id)>1)
+     throw candidateProblem('登録先','同じ馬への更新が複数あります。登録内容を確認して個別に更新してください。');
+    next=register(selected,state,next,state.receipt,sameCandidate,usedSources).horses;
+    ready.push(group);
+   }catch(error){failed.push({group,error});}
+  }
+  return {ready,failed,horses:next};
  }
 
  function sourceSignature(ids){return JSON.stringify([...ids].sort());}
@@ -104,7 +185,7 @@
 
  const withImportLock=model.withHorseStorageLock;
 
- const api={newHorse,existingHorse,choiceIndex,editState,destination,register,sourceSignature,readDraft,writeDraft,withImportLock};
+ const api={newHorse,existingHorse,choiceIndex,editState,prepare,readableValue,destination,register,plan,sourceSignature,readDraft,writeDraft,withImportLock};
  if(typeof module!=='undefined')module.exports=api;
  else root.SH4ImportRegistration=api;
 })(globalThis);

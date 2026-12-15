@@ -324,7 +324,8 @@ function versionHistory(){
  const p=panel(), list=E('ul'), full=E('a','GitHubで更新履歴を確認');
  const branch=SH4Release.channel==='development'?'develop':'main';
  full.href=`https://github.com/iscishda0107-creator/sh4-manager/blob/${branch}/CHANGELOG.md`;
- for(const item of ['詳細画面、利用ガイド、設定の表記を「血統図」に統一。',
+ for(const item of ['簡易・通常取り込みの認識完了後に全頭登録へ進み、通常の確認を省略できるようにした。',
+  '詳細画面、利用ガイド、設定の表記を「血統図」に統一。',
   '簡易取り込みの追加。モード切り替えや移動時は未登録データの破棄を確認。',
   '配合元の使用済み記録を保存し、別の産駒への再使用を防止。',
   'トップと現役馬一覧から簡易登録。配合元を変更すると世代数を自動計算。',

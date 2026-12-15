@@ -116,3 +116,6 @@ html.import-review-active{scroll-padding-bottom:calc(var(--review-bottom,60px) +
 #discard-counts {margin:8px 0 12px;padding-inline-start:24px;color:#ffcf85}
 .discard-actions {justify-content:flex-end;margin-bottom:0}
 #discard-accept {color:#fff3ef;background:#713e3c;border-color:#bd7873}
+.review-bulk{margin:8px 0}
+.review-bulk button{min-height:44px}
+#registration-outcome{padding:8px 10px;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}

@@ -179,3 +179,63 @@ test('a quick active candidate does not update or need verification for past nam
  assert.equal(I.destination({...basic,取り込み区分:undefined},{},past).target,'');
  assert.equal(I.destination({...basic,情報:{...basic.情報,状態:''}},{},past).target,'');
 });
+
+const review=require('../site/import-review.js');
+const fieldProblem=(field,value)=>review.fieldProblem(field,value,{
+ name:text=>/^[ァ-ヶ一-龥]{2,24}$/.test(text),states:M.states,style:M.ocrRunningStyle,
+ distance:text=>/^\d+m～\d+m$/.test(text),ranks:M.apt,rank:text=>/^[A-S][+-]?$/.test(text)
+});
+
+test('usable OCR candidates are saved cleanly and uncertain or malformed values are omitted',()=>{
+ const input={馬名:'試験馬',情報:{状態:'種牡馬（候補・要確認）',性別:'牡',世代数:'14 [候補・要確認]',
+  馬体重:'8x kg',勝率:'42.00 [候補・要確認]',芝:'値が不明',特性:'京都巧者 [候補・要確認]\n[未認識・要確認]',
+  獲得タイトル:'皐月賞 [位置候補・要確認]\n桜花賞 [位置と不一致・要確認]\n不明 [要確認]',
+  詳細戦績:[{グレード:'SWBC','1着':'2 [候補・要確認]','2着':'？'}]}};
+ const {selected,omitted,blocked}=I.prepare(input,{},fieldProblem);
+ assert.equal(blocked,undefined);
+ assert.deepEqual([...omitted],['馬体重','芝','特性','獲得タイトル','詳細戦績']);
+ const stored=I.register(selected,{},[],'id').horses[0];
+ assert.equal(stored.状態,'種牡馬');
+ assert.equal(stored.世代数,'14');
+ assert.equal(stored.勝率,'42.00');
+ assert.equal(stored.特性,'京都巧者');
+ assert.equal(stored.獲得タイトル,'皐月賞');
+ assert.equal(stored.詳細戦績[0]['1着'],'2');
+ assert.equal(stored.詳細戦績[0]['2着'],'');
+ assert.match(input.情報.状態,/要確認/);
+ assert.doesNotMatch(JSON.stringify(stored),/要確認/);
+});
+
+test('unselected optional conflicts and invalid optional OCR leave the existing values unchanged',()=>{
+ const input={...candidate,情報:{...candidate.情報,獲得賞金:'読めない'},矛盾:[{項目:'芝',候補:[{値:'A'},{値:'B'}]}]};
+ const state={target:I.existingHorse(target.id)};
+ const {selected,omitted,blocked}=I.prepare(input,state,fieldProblem);
+ assert.equal(blocked,undefined);
+ assert.deepEqual([...omitted],['芝','獲得賞金']);
+ state.verified=I.destination(selected,state,horses).verification;
+ const updated=I.register(selected,state,horses,'id').horses.find(horse=>horse.id===target.id);
+ assert.equal(updated.芝,target.芝);
+ assert.equal(updated.獲得賞金,target.獲得賞金);
+ assert.equal(updated.強さコメント,target.強さコメント);
+ assert.deepEqual(updated.配合元,target.配合元);
+ assert.equal(I.prepare(input,state,fieldProblem,new Set(['獲得賞金'])).blocked.field,'獲得賞金');
+});
+
+test('batch preparation stops ambiguous identities, inconsistent results and multiple updates to one horse',()=>{
+ const input={馬名:'新規試験馬',情報:{状態:'現役馬'}};
+ const ambiguous={...input,矛盾:[{項目:'状態',候補:[{値:'現役馬'},{値:'種牡馬'}]}]};
+ assert.equal(I.prepare(ambiguous,{},fieldProblem).blocked.field,'状態');
+ const conflictingStats={...input,情報:{状態:'現役馬',出走回数:'4',勝利数:'5'}};
+ const planGroup=(candidate,state={})=>({...I.prepare(candidate,state,fieldProblem),state});
+ const update={target:I.existingHorse(target.id)};
+ update.verified=I.destination(candidate,update,horses).verification;
+ const group=(data,id,extra)=>planGroup(data,{receipt:id,...extra});
+ const plan=I.plan([group(candidate,'one',update),group(candidate,'two',update),
+  group(ambiguous,'three'),group(conflictingStats,'four'),group(input,'good')],horses,[]);
+ assert.equal(plan.ready.length,1);
+ assert.equal(plan.failed.length,4);
+ assert.deepEqual(plan.failed.slice(0,2).map(item=>item.error.field),['登録先','登録先']);
+ assert.match(plan.failed[3].error.message,/勝利数/);
+ assert.deepEqual(plan.horses.slice(0,-1),horses);
+ assert.equal(plan.horses.at(-1).id,'good');
+});
