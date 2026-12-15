@@ -325,7 +325,7 @@
 | 回答待ちによる開発への影響 | 今回の正式配信のみ保留する。 |
 | ステータス | 回答待ち |
 | ユーザーの回答 | 開発版までの実装・配信を承認。正式公開は実機確認後に別途判断する。 |
-| 対応結果 | 開発版に向けて検証中。 |
+| 対応結果 | 2026-12-15 16:34:39 JST に `62ff76d0c7733c10d8d4d87570d418f59c7c4b5b` のVer.1.3.3-dev.1の配信後検証が成功。自動テスト92件とビルド成功。Chromium・Linux WebKitの操作と、合成スクリーンショットの実OCRを確認した。Android・iPhoneの実機操作と正式公開承認は未確認。 [開発版](https://iscishda0107-creator.github.io/sh4-manager-dev/) · [配信ログ](https://github.com/iscishda0107-creator/sh4-manager-dev/actions/runs/49489115383) · [検証記録](development.md#ocr完了後の全頭登録ver133-dev1) |
 
 | 選択肢 | メリット | デメリット |
 | --- | --- | --- |
