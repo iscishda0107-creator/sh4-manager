@@ -283,7 +283,8 @@ function checkBackup(obj){
 }
 const storagePrefix=root.SH4Release?.channel==='development'?'sh4-dev-':'sh4-';
 const storageKeys={horses:storagePrefix+'manager-v2',legacyHorses:storagePrefix+'manager-v1',
- breedingRecovery:storagePrefix+'breeding-recovery-v1',draft:storagePrefix+'import-draft-v1',backupDate:storagePrefix+'last-backup-v1',backupSnapshot:storagePrefix+'backup-snapshot-v1'};
+ breedingRecovery:storagePrefix+'breeding-recovery-v1',draft:storagePrefix+'import-draft-v1',backupDate:storagePrefix+'last-backup-v1',backupSnapshot:storagePrefix+'backup-snapshot-v1',
+ skipManualRegistrationConfirmation:storagePrefix+'skip-manual-registration-confirmation-v1'};
 function legacyRecords(storage){
  return [['me','自分'],['sister','妹']].flatMap(([id,label])=>{
   const key=storageKeys.legacyHorses+':'+id,raw=storage.getItem(key);

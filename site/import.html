@@ -27,8 +27,9 @@ button[hidden]{display:none}
  <div><dt>初期化</dt><dd id="run-initialization"></dd></div>
  <div><dt>画像処理など</dt><dd id="run-processing"></dd></div>
 </dl></section><section id="recognition-results"><h2>02　認識結果</h2>
- <label class="review-check"><input id="skip-registration-confirmation" type="checkbox" autocomplete="off"> 手動登録時の確認ダイアログを省略する</label>
+ <label class="review-check"><input id="skip-registration-confirmation" type="checkbox" autocomplete="off" checked> 手動登録時の確認ダイアログを省略する</label>
  <p class="muted">認識完了直後は必ず確認します。登録前に修正する場合はキャンセルしてください。</p>
+ <p id="registration-preference-notice" class="warn" role="status" hidden></p>
  <p id="registration-outcome" role="status" hidden></p>
  <div id="merged"></div><div id="results"><div class="empty">結果はここに表示されます</div></div><div class="actions"><button class="primary import-register" id="register-all" disabled>全頭登録</button><button id="export" disabled>検証結果をJSON保存</button><button id="copy" disabled>結果をコピー</button></div></section><div class="page-parent"><a id="import-parent" href="index.html#top">トップページへ</a></div><footer>SH4 MANAGER ｜ 非公式の育成管理アプリ</footer></main>
 <aside id="review-tools" class="review-tools" aria-label="確認作業" hidden>
@@ -74,12 +75,14 @@ button[hidden]{display:none}
   <button type="button" id="discard-accept">破棄して移動</button>
  </div>
 </dialog>
-<script src="release.js?v=21"></script><script src="navigation.js?v=4"></script><script src="model.js?v=12"></script><script src="breeding-editor.js?v=2"></script><script src="import-registration.js?v=4"></script><script src="import-review.js?v=2"></script><script src="import-image-viewer.js?v=1"></script><script src="titles.js?v=1"></script><script src="running-style.js?v=5"></script><script src="layout.js?v=18"></script><script src="speed.js?v=11"></script><script src="paddle-adapter.js?v=20"></script><script>
+<script src="release.js?v=22"></script><script src="navigation.js?v=4"></script><script src="model.js?v=13"></script><script src="breeding-editor.js?v=2"></script><script src="import-registration.js?v=4"></script><script src="import-review.js?v=2"></script><script src="import-image-viewer.js?v=1"></script><script src="titles.js?v=1"></script><script src="running-style.js?v=5"></script><script src="layout.js?v=18"></script><script src="speed.js?v=11"></script><script src="paddle-adapter.js?v=20"></script><script>
 'use strict';
 if(!SH4Release.allowed){document.body.textContent='この版は配信用のURLで開いてください。';throw Error('Unexpected SH4 deployment path');}
 const $=id=>document.getElementById(id), types={auto:'自動判定',list:'自己所有馬一覧',detail:'現役馬・戦績',titles:'現役馬・タイトル',apt:'現役馬・適性',hallApt:'殿堂馬・適性',hallStats:'殿堂馬・現役戦績',crown:'戴冠情報（部分画像）',other:'その他'};
 const registration=SH4ImportRegistration;
-const importBatches=Object.fromEntries(['normal','quick'].map(kind=>[kind,registration.readDraft(sessionStorage,kind)]));
+let draftStorage;
+try{draftStorage=sessionStorage;}catch{}
+const importBatches=Object.fromEntries(['normal','quick'].map(kind=>[kind,registration.readDraft(draftStorage,kind)]));
 let importKind=new URL(location.href).searchParams.get('mode')==='quick'?'quick':'normal';
 let {results,forms:importForms}=importBatches[importKind];
 let horseStorage=null, registrationError='', registering=false;
@@ -89,7 +92,31 @@ let headerCache, modelPreparation;
 let sessionCache=new SH4Speed.Cache(), precisionReviews=new WeakMap();
 let leavingImport=false, clearedOnExit=false, importEpoch=0;
 let onlyReviewCandidates=false;
-$('skip-registration-confirmation').checked=false;
+const skipManualConfirmation=$('skip-registration-confirmation');
+const registrationPreferenceNotice=$('registration-preference-notice');
+const skipManualConfirmationKey=SH4.storageKeys.skipManualRegistrationConfirmation;
+function showRegistrationPreferenceNotice(message){
+ registrationPreferenceNotice.textContent=message;
+ registrationPreferenceNotice.hidden=!message;
+}
+function restoreRegistrationPreference(){
+ try{
+  const saved=localStorage.getItem(skipManualConfirmationKey);
+  skipManualConfirmation.checked=saved===null||saved==='true';
+ }catch{
+  skipManualConfirmation.checked=false;
+  showRegistrationPreferenceNotice('確認の省略設定を読み込めません。手動登録時に確認を表示します。');
+ }
+}
+restoreRegistrationPreference();
+skipManualConfirmation.addEventListener('change',()=>{
+ try{
+  localStorage.setItem(skipManualConfirmationKey,String(skipManualConfirmation.checked));
+  showRegistrationPreferenceNotice('');
+ }catch{
+  showRegistrationPreferenceNotice('確認の省略設定を保存できません。このページを開いている間だけ反映します。');
+ }
+});
 function otherImportBatch(){return importBatches[importKind==='quick'?'normal':'quick'];}
 function pendingImport(){
  const other=otherImportBatch();
@@ -176,8 +203,9 @@ window.addEventListener('beforeunload',event=>{
  event.preventDefault();
  event.returnValue='';
 });
-window.addEventListener('pageshow',()=>{
+window.addEventListener('pageshow',event=>{
  leavingImport=false;
+ if(event.persisted&&registrationPreferenceNotice.hidden)restoreRegistrationPreference();
  if(clearedOnExit){
   clearedOnExit=false;
   renderImportSession();
@@ -188,7 +216,6 @@ window.addEventListener('pageshow',()=>{
 window.addEventListener('pagehide',()=>{
  // beforeunload can be cancelled. Discard only when the document actually leaves.
  resetImportSession();
- $('skip-registration-confirmation').checked=false;
  clearedOnExit=true;
 });
 
@@ -215,7 +242,7 @@ function releaseUnusedImages(previous){
  for(const url of urls)if(url&&!used.has(url))URL.revokeObjectURL(url);
 }
 function ui(){ const locked=busy||registering; $('mode').disabled=busy;$('engine').disabled=busy;$('reuse').disabled=busy;$('stop').disabled=!busy;$('clear').disabled=busy;$('files').disabled=busy;$('export').disabled=busy||!results.length;$('copy').disabled=locked||!results.length;
- $('skip-registration-confirmation').disabled=registering;
+ skipManualConfirmation.disabled=registering;
  const start=$('start'),retry=$('retry'),hasResults=results.length>0;
  start.textContent=hasResults?'全画像を再認識':importKind==='quick'?'簡易認識を開始':'認識を開始';
  start.disabled=locked||!queue.some(item=>!results.some(result=>result.url===item.url&&lockedResult(result)));
@@ -253,7 +280,7 @@ function resetImportSession(){
  queue=[];
  for(const kind of ['normal','quick']){
   importBatches[kind]={results:[],forms:new Map()};
-  try{registration.writeDraft(sessionStorage,[],new Map(),kind);}catch{}
+  try{registration.writeDraft(draftStorage,[],new Map(),kind);}catch{}
  }
  ({results,forms:importForms}=importBatches[importKind]);
  sessionCache=new SH4Speed.Cache();
@@ -623,7 +650,7 @@ function lockedResult(result){return result.entries.some((_,index)=>registeredSo
 function saveImportDraft(){
  try{
   for(const result of results)sourceKey(result,0);
-  registration.writeDraft(sessionStorage,results,importForms,importKind);
+  registration.writeDraft(draftStorage,results,importForms,importKind);
   return true;
  }catch{
   $('status').textContent='認識結果をこのタブに一時保存できません。画面を離れる前に登録またはJSON保存してください。';
@@ -1236,7 +1263,7 @@ async function registerCandidates(key,automatic=false){
  const notices=[`未登録 ${groups.length}頭のうち ${plan.ready.length}頭を登録します。`,
   `要確認 ${warningHorses}頭・${warningFields}件。`,
   blocked?`登録できない候補 ${blocked}頭は残ります。`: '',imageNotice];
- if((automatic||!$('skip-registration-confirmation').checked)&&!confirm(notices.filter(Boolean).join('\n')+'\n登録しますか？')){
+ if((automatic||!skipManualConfirmation.checked)&&!confirm(notices.filter(Boolean).join('\n')+'\n登録しますか？')){
   showRegistrationOutcome('登録をキャンセルしました。候補を修正して、個別または全頭で登録できます。',blocked>0);
   renderMerged();
   if(automatic)$('recognition-results').scrollIntoView({block:'start'});
