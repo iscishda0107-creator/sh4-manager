@@ -27,8 +27,8 @@ button[hidden]{display:none}
  <div><dt>初期化</dt><dd id="run-initialization"></dd></div>
  <div><dt>画像処理など</dt><dd id="run-processing"></dd></div>
 </dl></section><section id="recognition-results"><h2>02　認識結果</h2>
- <label class="review-check"><input id="skip-registration-confirmation" type="checkbox" autocomplete="off"> 登録時の確認ダイアログを省略する</label>
- <p class="muted">認識が終わると登録できる候補をまとめて登録します。登録前に修正する場合は確認でキャンセルしてください。</p>
+ <label class="review-check"><input id="skip-registration-confirmation" type="checkbox" autocomplete="off"> 手動登録時の確認ダイアログを省略する</label>
+ <p class="muted">認識完了直後は必ず確認します。登録前に修正する場合はキャンセルしてください。</p>
  <p id="registration-outcome" role="status" hidden></p>
  <div id="merged"></div><div id="results"><div class="empty">結果はここに表示されます</div></div><div class="actions"><button class="primary import-register" id="register-all" disabled>全頭登録</button><button id="export" disabled>検証結果をJSON保存</button><button id="copy" disabled>結果をコピー</button></div></section><div class="page-parent"><a id="import-parent" href="index.html#top">トップページへ</a></div><footer>SH4 MANAGER ｜ 非公式の育成管理アプリ</footer></main>
 <aside id="review-tools" class="review-tools" aria-label="確認作業" hidden>
@@ -74,7 +74,7 @@ button[hidden]{display:none}
   <button type="button" id="discard-accept">破棄して移動</button>
  </div>
 </dialog>
-<script src="release.js?v=20"></script><script src="navigation.js?v=4"></script><script src="model.js?v=12"></script><script src="breeding-editor.js?v=2"></script><script src="import-registration.js?v=4"></script><script src="import-review.js?v=2"></script><script src="import-image-viewer.js?v=1"></script><script src="titles.js?v=1"></script><script src="running-style.js?v=5"></script><script src="layout.js?v=18"></script><script src="speed.js?v=11"></script><script src="paddle-adapter.js?v=20"></script><script>
+<script src="release.js?v=21"></script><script src="navigation.js?v=4"></script><script src="model.js?v=12"></script><script src="breeding-editor.js?v=2"></script><script src="import-registration.js?v=4"></script><script src="import-review.js?v=2"></script><script src="import-image-viewer.js?v=1"></script><script src="titles.js?v=1"></script><script src="running-style.js?v=5"></script><script src="layout.js?v=18"></script><script src="speed.js?v=11"></script><script src="paddle-adapter.js?v=20"></script><script>
 'use strict';
 if(!SH4Release.allowed){document.body.textContent='この版は配信用のURLで開いてください。';throw Error('Unexpected SH4 deployment path');}
 const $=id=>document.getElementById(id), types={auto:'自動判定',list:'自己所有馬一覧',detail:'現役馬・戦績',titles:'現役馬・タイトル',apt:'現役馬・適性',hallApt:'殿堂馬・適性',hallStats:'殿堂馬・現役戦績',crown:'戴冠情報（部分画像）',other:'その他'};
@@ -1236,7 +1236,7 @@ async function registerCandidates(key,automatic=false){
  const notices=[`未登録 ${groups.length}頭のうち ${plan.ready.length}頭を登録します。`,
   `要確認 ${warningHorses}頭・${warningFields}件。`,
   blocked?`登録できない候補 ${blocked}頭は残ります。`: '',imageNotice];
- if(!$('skip-registration-confirmation').checked&&!confirm(notices.filter(Boolean).join('\n')+'\n登録しますか？')){
+ if((automatic||!$('skip-registration-confirmation').checked)&&!confirm(notices.filter(Boolean).join('\n')+'\n登録しますか？')){
   showRegistrationOutcome('登録をキャンセルしました。候補を修正して、個別または全頭で登録できます。',blocked>0);
   renderMerged();
   if(automatic)$('recognition-results').scrollIntoView({block:'start'});
